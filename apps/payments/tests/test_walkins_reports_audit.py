@@ -194,3 +194,17 @@ class WalkInPlans(TestCase):
         self.assertEqual(self.c.post("/api/plans/", {"name": "Odd", "walkin_hours": 5, "price": "1"}, format="json").status_code, 400)
         self.assertEqual(self.c.get("/api/plans/").json()["count"], 1)  # the branch's own membership plan only
         self.assertEqual(self.c.get("/api/plans/?kind=walkin").json()["count"], 1)
+
+
+class BankAccountDelete(TestCase):
+    def test_the_manager_deletes_an_account_and_the_reception_cannot(self):
+        br = Branch()
+        mgr = client_for(br.manager)
+        made = mgr.post("/api/bank-accounts/", {"bank": "cbe", "account_name": "Alpha", "account_number": "1000111"}, format="json").json()
+        url = f"/api/bank-accounts/{made['id']}/"
+        self.assertEqual(client_for(br.receptionist).delete(url).status_code, 403)
+        self.assertEqual(mgr.delete(url).status_code, 204)
+        self.assertEqual(mgr.get("/api/bank-accounts/").json()["count"], 0)
+        # the number is free to be added again
+        again = mgr.post("/api/bank-accounts/", {"bank": "cbe", "account_name": "Alpha", "account_number": "1000111"}, format="json")
+        self.assertEqual(again.status_code, 201, again.content)

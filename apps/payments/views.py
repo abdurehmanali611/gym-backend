@@ -42,6 +42,12 @@ class BankAccountViewSet(TenantContextMixin, viewsets.ModelViewSet):
         record(self.request.user, "bank_account.updated", entity="bank_account", entity_id=obj.id,
                tenant=obj.tenant, bank=obj.bank, active=obj.is_active)
 
+    def perform_destroy(self, instance):
+        # Payments keep the reference they were paid with, not a link to the account, so deleting is safe.
+        record(self.request.user, "bank_account.deleted", entity="bank_account", entity_id=instance.id,
+               tenant=instance.tenant, bank=instance.bank, account_number=instance.account_number)
+        instance.delete()
+
 
 class InstructionViewSet(TenantContextMixin, viewsets.ModelViewSet):
     module = "instructions"
