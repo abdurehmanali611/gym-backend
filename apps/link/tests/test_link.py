@@ -231,3 +231,16 @@ class Events(LinkBase):
             "bank": "cbe", "account_name": "Alpha Gym", "account_number": "1000123456789"}, format="json")
         rows = self.call("GET", f"/api/link/tenants/{self.tin}/bank-accounts/").json()
         self.assertEqual(rows[0]["bank"], "cbe")
+
+    def test_an_account_can_be_kept_for_members_or_for_freelancers(self):
+        from apps.core.tests.helpers import make_member
+        mgr = client_for(self.br.manager)
+        for n, who in (("1", "members"), ("2", "freelancers"), ("3", "everyone")):
+            r = mgr.post("/api/bank-accounts/", {"bank": "cbe", "account_name": f"A{n}", "account_number": f"100{n}",
+                                                 "audience": who}, format="json")
+            self.assertEqual(r.status_code, 201, r.content)
+        seen = lambda rows: sorted(x["account_name"] for x in rows)
+        self.assertEqual(seen(self.call("GET", f"/api/link/tenants/{self.tin}/bank-accounts/").json()), ["A2", "A3"])
+        _, user = make_member(self.br)
+        self.assertEqual(seen(client_for(user).get("/api/me/bank-accounts/").json()), ["A1", "A3"])
+        self.assertEqual(mgr.get("/api/bank-accounts/").json()["count"], 3)

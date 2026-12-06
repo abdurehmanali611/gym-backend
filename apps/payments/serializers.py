@@ -10,7 +10,7 @@ from .models import BankAccount, PaymentInstruction, PaymentPeriod, PaymentReque
 class BankAccountSerializer(serializers.ModelSerializer):
     class Meta:
         model = BankAccount
-        fields = ["id", "bank", "account_name", "account_number", "is_active"]
+        fields = ["id", "bank", "account_name", "account_number", "is_active", "audience"]
 
     def validate(self, attrs):
         tenant = self.context["tenant"]

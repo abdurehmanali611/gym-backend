@@ -9,6 +9,11 @@ PAYMENT_METHODS = [("cash", "Cash"), ("telebirr", "Telebirr"), ("cbe", "CBE")]
 class BankAccount(TenantScopedModel):
     """Where members and freelancers pay the branch. Entered by the manager."""
 
+    @classmethod
+    def shown_to(cls, tenant, who: str):
+        """The active accounts offered to `who`: 'members' or 'freelancers'."""
+        return cls.objects.filter(tenant=tenant, is_active=True, audience__in=[cls.Audience.EVERYONE, who])
+
     class Bank(models.TextChoices):
         CBE = "cbe", "Commercial Bank of Ethiopia"
         TELEBIRR = "telebirr", "Telebirr"
@@ -17,6 +22,15 @@ class BankAccount(TenantScopedModel):
     account_name = models.CharField(max_length=120)
     account_number = models.CharField(max_length=40)
     is_active = models.BooleanField(default=True)
+
+    class Audience(models.TextChoices):
+        EVERYONE = "everyone", "Members and freelance trainers"
+        MEMBERS = "members", "Members only"
+        FREELANCERS = "freelancers", "Freelance trainers only"
+
+    # Who is shown this account when they pay: the branch can keep one account for members, another for
+    # the freelance trainers who rent its space.
+    audience = models.CharField(max_length=12, choices=Audience.choices, default=Audience.EVERYONE)
 
     class Meta:
         ordering = ["bank", "account_name"]

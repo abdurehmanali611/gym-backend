@@ -64,7 +64,7 @@ class TenantByTinView(LinkView):
 class TenantBankAccountsView(LinkView):
     def get(self, request, tin):
         tenant = _tenant(tin)
-        accounts = BankAccount.objects.filter(tenant=tenant, is_active=True)
+        accounts = BankAccount.shown_to(tenant, "freelancers")
         return Response(BankAccountSerializer(accounts, many=True).data)
 
 
@@ -117,7 +117,7 @@ class TrainerPaymentsView(LinkView):
             return Response({**body, "status_detail": None, "requests": [], "bank_accounts": []})
         ev, _ = pay.sync_request(trainer)
         reqs = trainer.payment_requests.order_by("-due_date", "-id")[:12]
-        accounts = BankAccount.objects.filter(tenant=tenant, is_active=True)
+        accounts = BankAccount.shown_to(tenant, "freelancers")
         return Response({**body, "status_detail": evaluation_json(ev),
                          "requests": PaymentRequestSerializer(reqs, many=True).data,
                          "bank_accounts": BankAccountSerializer(accounts, many=True).data})

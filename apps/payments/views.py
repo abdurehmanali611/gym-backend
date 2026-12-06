@@ -316,5 +316,5 @@ class MyBankAccountsView(APIView):
 
     def get(self, request):
         member = _my_member(request)
-        accounts = BankAccount.objects.filter(tenant=member.tenant, is_active=True)
+        accounts = BankAccount.shown_to(member.tenant, "members")
         return Response(BankAccountSerializer(accounts, many=True).data)
