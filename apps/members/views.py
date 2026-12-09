@@ -59,7 +59,7 @@ class MemberViewSet(TenantContextMixin, viewsets.ModelViewSet):
     serializer_class = MemberSerializer
     queryset = Member.objects.select_related("plan", "user", "assigned_trainer")
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
-    action_map = {"payment_status": "view", "issue_credentials": "edit", "assign_trainer": "edit"}
+    action_map = {"payment_status": "view", "issue_credentials": "edit", "reset_password": "edit", "assign_trainer": "edit"}
 
     def get_queryset(self):
         qs = super().get_queryset()
@@ -147,6 +147,20 @@ class MemberViewSet(TenantContextMixin, viewsets.ModelViewSet):
         member.save(update_fields=["user", "updated_at"])
         # The temporary password is shown once, here, and never stored in clear.
         return Response({"username": username, "temporary_password": password})
+
+    @action(detail=True, methods=["post"], url_path="reset-password")
+    def reset_password(self, request, pk=None):
+        """Gives a member who forgot their password a new temporary one, shown once."""
+        member = self.get_object()
+        user = member.user
+        if user is None:
+            raise ValidationError("This member has no login yet. Issue one first.")
+        password = secrets.token_urlsafe(6)
+        user.set_password(password)
+        user.must_change_password = True
+        user.save()
+        record(request.user, "member.password_reset", tenant=member.tenant, entity="member", entity_id=member.id)
+        return Response({"username": user.username, "temporary_password": password})
 
 
 class MyMemberView(APIView):

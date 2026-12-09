@@ -184,6 +184,21 @@ class MemberRegistration(TestCase):
         r = self.c.post("/api/members/", member_payload(phone="0911000999"), format="json")
         self.assertEqual(r.status_code, 400)
 
+    def test_reset_member_password(self):
+        mid = self.c.post("/api/members/", member_payload(plan=self.br.plan.id), format="json").json()["id"]
+        url = f"/api/members/{mid}/reset-password/"
+        self.assertEqual(self.c.post(url).status_code, 400)  # no login yet
+        old = self.c.post(f"/api/members/{mid}/issue-credentials/", {}, format="json").json()
+        new = self.c.post(url).json()
+        self.assertNotEqual(new["temporary_password"], old["temporary_password"])
+        bad = self.client.post("/api/auth/login/", {"username": old["username"],
+                                                    "password": old["temporary_password"]}, format="json")
+        self.assertEqual(bad.status_code, 401)
+        ok = self.client.post("/api/auth/login/", {"username": new["username"],
+                                                   "password": new["temporary_password"]}, format="json")
+        self.assertEqual(ok.status_code, 200, ok.content)
+        self.assertTrue(User.objects.get(username=new["username"]).must_change_password)
+
     def test_issue_credentials_and_member_login_flow(self):
         r = self.c.post("/api/members/", member_payload(plan=self.br.plan.id), format="json")
         mid = r.json()["id"]
