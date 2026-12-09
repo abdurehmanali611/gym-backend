@@ -28,14 +28,62 @@ class Announcements(TestCase):
         body.update(over)
         return client_for(user).post("/api/announcements/", body, format="json")
 
-    def test_manager_and_receptionist_can_create_edit_delete(self):
-        for user in (self.br.manager, self.br.receptionist):
-            r = self.post(user)
-            self.assertEqual(r.status_code, 201, r.content)
-            aid = r.json()["id"]
+    def test_only_the_manager_can_create_edit_delete(self):
+        r = self.post(self.br.manager)
+        self.assertEqual(r.status_code, 201, r.content)
+        aid = r.json()["id"]
+        c = client_for(self.br.manager)
+        self.assertEqual(c.patch(f"/api/announcements/{aid}/", {"title": "New"}, format="json").status_code, 200)
+        self.assertEqual(c.delete(f"/api/announcements/{aid}/").status_code, 204)
+
+    def test_receptionist_and_trainer_cannot_write(self):
+        aid = self.post(self.br.manager).json()["id"]
+        trainer = make_user("trn1", R.EMPLOYEE_TRAINER, self.br.tenant)
+        for user in (self.br.receptionist, trainer):
             c = client_for(user)
-            self.assertEqual(c.patch(f"/api/announcements/{aid}/", {"title": "New"}, format="json").status_code, 200)
-            self.assertEqual(c.delete(f"/api/announcements/{aid}/").status_code, 204)
+            self.assertEqual(self.post(user).status_code, 403)
+            self.assertEqual(c.patch(f"/api/announcements/{aid}/", {"title": "x"}, format="json").status_code, 403)
+            self.assertEqual(c.delete(f"/api/announcements/{aid}/").status_code, 403)
+
+    def test_feed_per_role_and_audience(self):
+        m = self.br.manager
+        self.post(m, title="M", audience="member")
+        self.post(m, title="S", audience="staff")
+        self.post(m, title="A", audience="all")
+        self.post(m, title="Old", audience="all")
+        self.post(m, title="Later", audience="all", published_at=(timezone.now() + timedelta(hours=3)).isoformat())
+        self.post(self.other.manager, title="Other branch", audience="all")
+        Announcement.objects.filter(title="Old").update(expires_at=timezone.now() - timedelta(hours=1))
+        trainer = make_user("trn2", R.EMPLOYEE_TRAINER, self.br.tenant)
+
+        def feed(user):
+            r = client_for(user).get("/api/announcements/feed/")
+            self.assertEqual(r.status_code, 200, r.content)
+            return r.json()["results"]
+
+        self.assertEqual(sorted(a["title"] for a in feed(self.muser)), ["A", "M", "Old"])
+        for staff in (self.br.receptionist, trainer):
+            self.assertEqual(sorted(a["title"] for a in feed(staff)), ["A", "Old", "S"])
+        self.assertEqual(sorted(a["title"] for a in feed(m)), ["A", "M", "Old", "S"])
+        rows = {a["title"]: a for a in feed(m)}
+        self.assertTrue(rows["Old"]["is_expired"])
+        self.assertFalse(rows["A"]["is_expired"])
+        for key in ("id", "title", "body", "audience", "published_at", "expires_at", "updated_at",
+                    "created_by_name"):
+            self.assertIn(key, rows["A"])
+        self.assertEqual(client_for(self.muser).post("/api/announcements/feed/", {}).status_code, 405)
+
+    def test_feed_needs_sign_in(self):
+        from rest_framework.test import APIClient
+        self.assertEqual(APIClient().get("/api/announcements/feed/").status_code, 401)
+
+    def test_editing_bumps_updated_at(self):
+        aid = self.post(self.br.manager).json()["id"]
+        c = client_for(self.br.manager)
+        before = c.get("/api/announcements/feed/").json()["results"][0]["updated_at"]
+        c.patch(f"/api/announcements/{aid}/", {"body": "changed"}, format="json")
+        after = c.get("/api/announcements/feed/").json()["results"][0]["updated_at"]
+        self.assertNotEqual(before, after)
 
     def test_members_cannot_write(self):
         self.assertEqual(self.post(self.muser).status_code, 403)

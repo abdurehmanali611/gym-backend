@@ -37,7 +37,7 @@ class RoleTemplates(TestCase):
         self.assertEqual(self.acts(r, "classes"), {"view", "edit"})
         self.assertEqual(self.acts(t, "classes"), {"view", "edit"})
         self.assertEqual(self.acts(m, "announcements"), full)
-        self.assertEqual(self.acts(r, "announcements"), full)
+        self.assertEqual(self.acts(r, "announcements"), {"view"})
         self.assertEqual(self.acts(t, "announcements"), {"view"})
         self.assertEqual(self.acts(t, "workouts"), full)
         self.assertEqual(self.acts(m, "workouts"), {"view"})

@@ -69,7 +69,7 @@ TEMPLATES: dict[str, dict[str, set[str]]] = {
         "members": {VIEW, CREATE, EDIT, DELETE}, "plans": {VIEW}, "instructions": {VIEW, CREATE, EDIT},
         "payments": {VIEW, CREATE, EDIT, APPROVE}, "bank_accounts": {VIEW},
         "walkins": {VIEW, CREATE, EDIT, DELETE}, "door": {VIEW}, "freelancers": {VIEW, CREATE, EDIT, DELETE},
-        "classes": {VIEW, EDIT}, "workouts": {VIEW}, "announcements": _ALL,  # the manager makes the classes
+        "classes": {VIEW, EDIT}, "workouts": {VIEW}, "announcements": {VIEW},  # the manager makes the classes
         "cashbook": {VIEW, CREATE}, "notifications": {VIEW, EDIT}, "feedback": {VIEW, CREATE},
     },
     EMPLOYEE_TRAINER: {"members": {VIEW}, "plans": {VIEW}, "classes": {VIEW, EDIT}, "workouts": _ALL,

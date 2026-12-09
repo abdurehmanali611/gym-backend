@@ -3,6 +3,7 @@ from rest_framework import mixins, serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.generics import ListAPIView
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -23,8 +24,8 @@ class AnnouncementSerializer(serializers.ModelSerializer):
     class Meta:
         model = Announcement
         fields = ["id", "title", "body", "audience", "published_at", "expires_at", "created_by",
-                  "created_by_name", "created_at"]
-        read_only_fields = ["id", "created_by", "created_at"]
+                  "created_by_name", "created_at", "updated_at"]
+        read_only_fields = ["id", "created_by", "created_at", "updated_at"]
         extra_kwargs = {"published_at": {"required": False}}
 
     def validate(self, attrs):
@@ -41,8 +42,55 @@ class MyAnnouncementSerializer(serializers.ModelSerializer):
         fields = ["id", "title", "body", "published_at", "expires_at"]
 
 
+class FeedSerializer(serializers.ModelSerializer):
+    created_by_name = serializers.CharField(source="created_by.display_name", read_only=True, default=None)
+    is_expired = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Announcement
+        fields = ["id", "title", "body", "audience", "published_at", "expires_at", "updated_at",
+                  "created_by_name", "is_expired"]
+
+    def get_is_expired(self, obj):
+        return obj.expires_at is not None and obj.expires_at <= timezone.now()
+
+
+class FeedPagination(PageNumberPagination):
+    page_size = 200
+    page_size_query_param = "page_size"
+    max_page_size = 500
+
+
+# Which audiences each role reads. Staff means receptionists and employee trainers only.
+FEED_AUDIENCES = {
+    R.MEMBER: ["member", "all"],
+    R.RECEPTIONIST: ["staff", "all"],
+    R.EMPLOYEE_TRAINER: ["staff", "all"],
+    R.MANAGER: ["member", "staff", "all"],
+}
+
+
+class AnnouncementFeedView(ListAPIView):
+    """Read-only feed for the signed-in user: published announcements of their own branch whose
+    audience fits their role, newest first, expired ones included (`is_expired`). Dismissing is
+    per device on the client, so there is nothing to write here."""
+
+    permission_classes = [IsAuthenticated]
+    serializer_class = FeedSerializer
+    pagination_class = FeedPagination
+
+    def get_queryset(self):
+        user = self.request.user
+        audiences = FEED_AUDIENCES.get(user.role)
+        if not audiences or not user.tenant_id:
+            return Announcement.objects.none()
+        return (Announcement.objects.filter(tenant_id=user.tenant_id, audience__in=audiences,
+                                            published_at__lte=timezone.now())
+                .select_related("created_by").order_by("-published_at", "-id"))
+
+
 class AnnouncementViewSet(TenantContextMixin, viewsets.ModelViewSet):
-    """Staff manage announcements for their branch (manager, receptionist)."""
+    """The manager manages announcements for the branch; everyone else reads (see the feed)."""
 
     module = "announcements"
     permission_classes = [ModulePermission]
