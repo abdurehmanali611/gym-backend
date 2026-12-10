@@ -1,10 +1,12 @@
 from datetime import timedelta
+from unittest import mock
 
 from django.test import TestCase
 from django.utils import timezone
 
 from apps.core import roles as R
 from apps.core.tests.helpers import Branch, client_for, make_member, make_user
+from apps.classes import services
 from apps.classes.models import Booking, ClassSession, ClassTemplate
 from apps.notifications.models import Notification
 
@@ -98,6 +100,42 @@ class StaffCrud(Base):
         longer = self.mgr.patch(f"/api/class-templates/{t.id}/", {"weeks": 4, "start_time": "08:00"}, format="json")
         self.assertEqual(longer.status_code, 200, longer.content)
         self.assertEqual(t.sessions.count(), 12)
+
+    def ongoing(self, **extra):
+        return self.mgr.post("/api/class-templates/", {
+            "name": "Daily Burn", "weekdays": [0, 3], "start_time": "07:00", "duration_minutes": 60, "capacity": 10,
+            "room": "Studio A", "starts_on": timezone.localdate().isoformat(), "ongoing": True, **extra}, format="json")
+
+    def test_a_template_with_no_end_keeps_eight_weeks_of_sessions(self):
+        r = self.ongoing(weeks=4)
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual((r.json()["ongoing"], r.json()["weeks"]), (True, None))
+        t = ClassTemplate.objects.get(pk=r.json()["id"])
+        made = t.sessions.count()
+        self.assertIn(made, (15, 16))  # today's class may already have started
+        # Time passes: opening the schedule adds the days that came into reach.
+        last = t.sessions.order_by("-starts_at").first().starts_at
+        ClassTemplate.objects.filter(pk=t.pk).update(filled_until=t.filled_until or timezone.localdate())
+        later = timezone.now() + timedelta(weeks=2)
+        with mock.patch("django.utils.timezone.now", return_value=later):
+            services.top_up_all(t.tenant)
+        self.assertEqual(t.sessions.count(), made + 4)
+        self.assertGreater(t.sessions.order_by("-starts_at").first().starts_at, last)
+
+    def test_a_deleted_session_of_an_ongoing_class_stays_deleted(self):
+        t = ClassTemplate.objects.get(pk=self.ongoing().json()["id"])
+        made = t.sessions.count()
+        t.sessions.order_by("-starts_at").first().delete()
+        self.assertEqual(self.mgr.get("/api/class-sessions/").status_code, 200)
+        self.assertEqual(t.sessions.count(), made - 1)
+
+    def test_switching_an_ongoing_class_off_stops_new_sessions(self):
+        t = ClassTemplate.objects.get(pk=self.ongoing().json()["id"])
+        self.mgr.patch(f"/api/class-templates/{t.id}/", {"is_active": False}, format="json")
+        made = t.sessions.count()
+        with mock.patch("django.utils.timezone.now", return_value=timezone.now() + timedelta(weeks=3)):
+            services.top_up_all(t.tenant)
+        self.assertEqual(t.sessions.count(), made)
 
     def test_template_needs_a_day_and_a_whole_run(self):
         base = {"name": "Spin", "start_time": "07:00", "duration_minutes": 60, "capacity": 10, "room": "Studio A"}

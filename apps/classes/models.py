@@ -25,9 +25,12 @@ class ClassTemplate(_Led, TenantScopedModel):
     weekday = models.PositiveSmallIntegerField(help_text="0 = Monday ... 6 = Sunday")
     # Every day of the week it is held; `weekday` stays the first of them.
     weekdays = models.JSONField(default=list, blank=True)
-    # The template runs for `weeks` weeks counted from `starts_on`.
+    # The template runs for `weeks` weeks counted from `starts_on`, or with no end if `ongoing`.
     starts_on = models.DateField(null=True, blank=True)
     weeks = models.PositiveSmallIntegerField(null=True, blank=True)
+    ongoing = models.BooleanField(default=False)
+    # An ongoing class has its sessions made up to this day; later ones are added as time passes.
+    filled_until = models.DateField(null=True, blank=True, editable=False)
     start_time = models.TimeField()
     duration_minutes = models.PositiveIntegerField(default=60)
     capacity = models.PositiveIntegerField(default=20)

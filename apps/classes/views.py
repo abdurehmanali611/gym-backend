@@ -70,11 +70,12 @@ class TemplateViewSet(TenantContextMixin, viewsets.ModelViewSet):
 
     @staticmethod
     def _schedule(t):
-        return (t.days, t.starts_on, t.weeks)
+        return (t.days, t.starts_on, t.weeks, t.ongoing)
 
     def _fill(self, t):
-        """Make the sessions of the template's own run."""
-        made = services.generate_sessions(t, t.weeks, start=t.starts_on)
+        """Make the sessions of the template's own run, or the coming weeks of one with no end."""
+        made = (services.top_up(t, again=True) if t.ongoing
+                else services.generate_sessions(t, t.weeks, start=t.starts_on))
         self._clashes = sum(bool(s.left_off) for s in made)
 
     @action(detail=True, methods=["post"])
@@ -94,6 +95,10 @@ class TemplateViewSet(TenantContextMixin, viewsets.ModelViewSet):
 
 class SessionViewSet(TenantContextMixin, viewsets.ModelViewSet):
     """Class sessions. Employee trainers see all of them but only change their own."""
+
+    def list(self, request, *args, **kwargs):
+        services.top_up_all(self.get_request_tenant())
+        return super().list(request, *args, **kwargs)
 
     module = "classes"
     tenant_module = "classes"
@@ -361,6 +366,7 @@ class TrainerScheduleView(ListAPIView):
             end = date.fromisoformat(p["to"]) if p.get("to") else start + timedelta(days=14)
         except ValueError:
             raise ValidationError("Use dates like 2026-03-31.")
+        services.top_up_all(self.request.user.tenant)
         return ClassSession.objects.filter(services.led_by([self.request.user.id]),
                                            tenant_id=self.request.user.tenant_id,
                                            starts_at__date__gte=start, starts_at__date__lte=end) \
@@ -392,6 +398,7 @@ class MyClassViewSet(viewsets.GenericViewSet):
 
     def get_queryset(self):
         member = _my_member(self.request)
+        services.top_up_all(member.tenant)
         return ClassSession.objects.filter(tenant=member.tenant).select_related("trainer") \
             .prefetch_related("bookings")
 

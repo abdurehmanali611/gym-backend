@@ -282,15 +282,48 @@ def mark_attendance(session: ClassSession, marks: list[dict]) -> int:
     return n
 
 
-def generate_sessions(template: ClassTemplate, weeks: int, start=None) -> list[ClassSession]:
-    """Create the template's sessions on each of its days for `weeks` weeks from `start` (today).
+# How far ahead the sessions of a class with no end date exist.
+ONGOING_WEEKS = 8
+
+
+def top_up(template: ClassTemplate, again: bool = False) -> list[ClassSession]:
+    """Make an ongoing class's sessions up to `ONGOING_WEEKS` ahead. Only days never filled before are
+    looked at, so a session someone deleted stays deleted; `again` redoes the whole stretch, for when
+    the days of the week changed."""
+    with transaction.atomic():
+        # Two people opening the page at once must not both make the same session.
+        locked = ClassTemplate.objects.select_for_update().get(pk=template.pk)
+        if not (locked.ongoing and locked.is_active and locked.starts_on):
+            return []
+        first = max(locked.starts_on, timezone.localdate())
+        until = first + timedelta(weeks=ONGOING_WEEKS, days=-1)
+        if locked.filled_until and not again:
+            first = max(first, locked.filled_until + timedelta(days=1))
+        if first > until:
+            return []
+        made = generate_sessions(template, start=first, until=until)
+        ClassTemplate.objects.filter(pk=template.pk).update(filled_until=until)
+    return made
+
+
+def top_up_all(tenant) -> int:
+    """Bring every ongoing class of a branch up to date. Cheap when there is nothing to add."""
+    target = timezone.localdate() + timedelta(weeks=ONGOING_WEEKS, days=-1)
+    behind = ClassTemplate.objects.filter(Q(filled_until=None) | Q(filled_until__lt=target),
+                                          tenant=tenant, ongoing=True, is_active=True)
+    return sum(len(top_up(t)) for t in behind)
+
+
+def generate_sessions(template: ClassTemplate, weeks: int = 0, start=None, until=None) -> list[ClassSession]:
+    """Create the template's sessions on each of its days for `weeks` weeks from `start` (today),
+    or up to and including `until`.
     Idempotent: one session per day. A trainer who already has a class at one of those times is left
     off that session, and named in its `left_off`."""
     tz = timezone.get_current_timezone()
     start = start or timezone.localdate()
     wanted = set(template.days)
     made = []
-    for i in range(weeks * 7):
+    for i in range((until - start).days + 1 if until else weeks * 7):
         day = start + timedelta(days=i)
         if day.weekday() not in wanted:
             continue

@@ -5,7 +5,9 @@ from datetime import date
 
 from django.core.management.base import BaseCommand
 
+from apps.classes import services as classes
 from apps.notifications import services
+from apps.tenants.models import Tenant
 
 
 class Command(BaseCommand):
@@ -16,5 +18,8 @@ class Command(BaseCommand):
 
     def handle(self, *args, **opts):
         today = date.fromisoformat(opts["date"]) if opts.get("date") else None
+        # The same daily run keeps classes with no end date stocked with sessions.
+        for tenant in Tenant.objects.filter(status="active"):
+            classes.top_up_all(tenant)
         out = services.generate_all(today)
         self.stdout.write("Created: " + ", ".join(f"{v} {k}" for k, v in out.items()) + ".")

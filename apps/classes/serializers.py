@@ -63,7 +63,7 @@ class TemplateSerializer(_TrainerCheck, serializers.ModelSerializer):
         model = ClassTemplate
         fields = ["id", "name", "description", "trainer", "trainers", "trainer_name", "weekday", "start_time",
                   "duration_minutes", "capacity", "room", "cancel_cutoff_minutes", "is_active",
-                  "generate_weeks", "weekdays", "starts_on", "weeks"]
+                  "generate_weeks", "weekdays", "starts_on", "weeks", "ongoing"]
 
     def validate(self, attrs):
         # Several days may be picked; writing only `weekday` still means that one day.
@@ -76,7 +76,11 @@ class TemplateSerializer(_TrainerCheck, serializers.ModelSerializer):
             raise serializers.ValidationError({"weekdays": "Pick at least one day."})
         starts_on = attrs.get("starts_on", getattr(self.instance, "starts_on", None))
         weeks = attrs.get("weeks", getattr(self.instance, "weeks", None))
-        if bool(starts_on) != bool(weeks):
+        if attrs.get("ongoing", getattr(self.instance, "ongoing", False)):
+            if not starts_on:
+                raise serializers.ValidationError({"starts_on": "Give the starting date."})
+            attrs["weeks"] = None
+        elif bool(starts_on) != bool(weeks):
             missing = "weeks" if starts_on else "starts_on"
             raise serializers.ValidationError({missing: "Give both a starting date and a number of weeks."})
         return self._take_trainers(attrs)
