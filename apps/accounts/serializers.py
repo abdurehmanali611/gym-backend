@@ -84,8 +84,8 @@ class StaffSerializer(serializers.ModelSerializer):
         model = User
         fields = ["id", "username", "first_name", "last_name", "phone", "role", "custom_role",
                   "custom_role_name", "is_active", "password", "date_joined", "email", "gender", "specialty",
-                  "years_experience", "photo_url", "certifications"]
-        read_only_fields = ["id", "date_joined"]
+                  "years_experience", "photo_url", "certifications", "biometric_consent", "machine_id"]
+        read_only_fields = ["id", "date_joined", "machine_id"]
 
     def _creatable_roles(self):
         creator = self.context["request"].user
@@ -106,15 +106,32 @@ class StaffSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Unknown role for this branch.")
         return role
 
+    def may_consent_for(self, user):
+        """A manager's consent is their own to give; only whoever may create managers can record it for them."""
+        return user.pk == self.context["request"].user.pk or R.MANAGER in self._creatable_roles()
+
     def validate(self, attrs):
+        if (self.instance is not None and self.instance.role == R.MANAGER and "biometric_consent" in attrs
+                and not self.may_consent_for(self.instance)):
+            raise serializers.ValidationError({"biometric_consent": "Only the manager can give this consent."})
         if self.instance is None:
             if "password" not in attrs:
                 raise serializers.ValidationError({"password": "Set an initial password."})
+            if attrs.get("role") in R.CUSTOM_ROLE_BASES and not attrs.get("biometric_consent"):
+                raise serializers.ValidationError(
+                    {"biometric_consent": "Consent to store a fingerprint or face on the door device is required."})
             tenant = self.context["tenant"]
             active_staff = User.objects.filter(tenant=tenant, role__in=R.STAFF_ROLES, is_active=True).count()
             if active_staff >= tenant.staff_limit:
                 raise serializers.ValidationError("The staff limit for this branch is reached.")
         return attrs
+
+    @staticmethod
+    def _enrol(user):
+        """Give a consenting staff member their ID on the door device, once."""
+        if user.biometric_consent and user.machine_id is None and user.role in R.STAFF_ROLES:
+            user.machine_id = user.tenant.allocate_machine_id()
+            user.save(update_fields=["machine_id"])
 
     def create(self, validated):
         password = validated.pop("password")
@@ -122,6 +139,7 @@ class StaffSerializer(serializers.ModelSerializer):
         password_validation.validate_password(password, user)
         user.set_password(password)
         user.save()
+        self._enrol(user)
         return user
 
     def update(self, instance, validated):
@@ -133,6 +151,7 @@ class StaffSerializer(serializers.ModelSerializer):
             instance.set_password(password)
             instance.must_change_password = True
         instance.save()
+        self._enrol(instance)
         return instance
 
 

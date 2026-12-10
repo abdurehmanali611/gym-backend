@@ -9,6 +9,7 @@ from apps.core import roles as R
 from apps.core.audit import record
 from apps.core.permissions import ModulePermission
 from apps.core.tenancy import TenantScopedMixin
+from apps.door import services as door
 
 from .models import Role, User
 from .serializers import (ChangePasswordSerializer, LoginSerializer, RoleSerializer, StaffSerializer,
@@ -57,11 +58,13 @@ class StaffViewSet(TenantScopedMixin, viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         user = serializer.save()  # the serializer stamps the tenant from its context
+        door.refresh_subject(user)
         record(self.request.user, "staff.created", tenant=user.tenant, entity="user", entity_id=user.id,
                role=user.role)
 
     def perform_update(self, serializer):
         user = serializer.save()
+        door.refresh_subject(user)  # switching an account off also closes the door to them
         record(self.request.user, "staff.updated", tenant=user.tenant, entity="user", entity_id=user.id,
                role=user.role, active=user.is_active)
 
@@ -72,6 +75,7 @@ class StaffViewSet(TenantScopedMixin, viewsets.ModelViewSet):
         if user.role not in self.get_serializer()._creatable_roles():
             raise PermissionDenied("You cannot delete this account.")
         tenant, entity_id, role, username = user.tenant, user.id, user.role, user.username
+        door.revoke_staff(user)
         user.delete()
         record(self.request.user, "staff.deleted", tenant=tenant, entity="user", entity_id=entity_id,
                role=role, username=username)

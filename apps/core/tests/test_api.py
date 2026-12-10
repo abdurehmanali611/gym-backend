@@ -120,7 +120,8 @@ class Permissions(TestCase):
 
     def test_manager_creates_staff_but_not_other_managers(self):
         c = client_for(self.br.manager)
-        ok = c.post("/api/staff/", {"username": "newrec", "password": "Passw0rd!x", "role": "receptionist"},
+        ok = c.post("/api/staff/", {"username": "newrec", "password": "Passw0rd!x", "role": "receptionist",
+                                      "biometric_consent": True},
                     format="json")
         self.assertEqual(ok.status_code, 201, ok.content)
         bad = c.post("/api/staff/", {"username": "newmgr", "password": "Passw0rd!x", "role": "manager"},

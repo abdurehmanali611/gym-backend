@@ -462,6 +462,36 @@ def walkins_report(tenant, start, end, user):
     }
 
 
+STAFF_COLUMNS = [
+    ("name", "Name", "text"), ("machine", "Machine ID", "text"), ("days", "Days present", "number"),
+    ("rate", "Attendance", "text"), ("arrives", "Usual arrival", "text"), ("last", "Last seen", "datetime")]
+
+
+def staff_attendance(tenant, role, allowed, start, end):
+    """One row per active staff member of `role`: the days the door let them in during the period.
+    Days still ahead are not counted against them, nor days before they joined."""
+    scans = {}
+    for e in allowed:
+        scans.setdefault(e.machine_id, []).append(timezone.localtime(e.occurred_at))
+    rows = []
+    for u in User.objects.filter(tenant=tenant, role=role, is_active=True):
+        seen = scans.get(u.machine_id, []) if u.machine_id else []
+        first_of_day = {}
+        for at in sorted(seen):
+            first_of_day.setdefault(at.date(), at)
+        since = max(start, timezone.localtime(u.date_joined).date())
+        possible = (min(end, timezone.localdate()) - since).days + 1
+        possible = max(possible, len(first_of_day))
+        minutes = [a.hour * 60 + a.minute for a in first_of_day.values()]
+        usual = round(sum(minutes) / len(minutes)) if minutes else None
+        rows.append({
+            "name": u.display_name, "machine": u.machine_id or "Not enrolled", "days": len(first_of_day),
+            "rate": f"{round(100 * len(first_of_day) / possible)}%" if u.machine_id and possible > 0 else "—",
+            "arrives": f"{usual // 60:02d}:{usual % 60:02d}" if usual is not None else "—",
+            "last": stamp(max(seen)) if seen else None})
+    return sorted(rows, key=lambda r: (-r["days"], r["name"]))
+
+
 def attendance_report(tenant, start, end, user):
     events = list(DoorEvent.objects.filter(tenant=tenant, **between("occurred_at", start, end))
                   .select_related("device").order_by("-occurred_at"))
@@ -485,7 +515,11 @@ def attendance_report(tenant, start, end, user):
     days = (end - start).days + 1
     devices = list(DoorDevice.objects.filter(tenant=tenant))
     identities = list(DoorIdentity.objects.filter(tenant=tenant).exclude(member__deleted_at__isnull=False)
-                      .exclude(freelancer__deleted_at__isnull=False).exclude(client__trainer__deleted_at__isnull=False))
+                      .exclude(freelancer__deleted_at__isnull=False).exclude(client__trainer__deleted_at__isnull=False)
+                      .exclude(person_type__in=DoorIdentity.STAFF_TYPES, staff__isnull=True))
+    trainer_rows = staff_attendance(tenant, "employee_trainer", allowed, start, end)
+    desk_rows = staff_attendance(tenant, "receptionist", allowed, start, end)
+    manager_rows = staff_attendance(tenant, "manager", allowed, start, end)
     peak = max(hours.items(), key=lambda h: h[1])[0] if hours else None
     return {
         "kpis": [
@@ -502,6 +536,8 @@ def attendance_report(tenant, start, end, user):
                 denied=[(day_of(at), 1) for at, r in history if r != "allow"]),
                 [("allowed", "Allowed"), ("denied", "Denied")], wide=True, stacked=True, note=line.caption()),
             split("Who came", Counter(title(e.person_type) or "Unknown" for e in allowed)),
+            chart("Trainer attendance", "hbar", [{"label": r["name"], "value": r["days"]} for r in trainer_rows if r["days"]],
+                  [("value", "Days present")], wide=True),
             chart("Entries by hour", "bar", [{"label": f"{h:02d}:00", "entries": hours[h]} for h in range(24)] if hours else [],
                   [("entries", "Entries")], wide=True),
             split("Why people were denied", Counter(title(e.reason) or "No reason" for e in denied), type_="hbar"),
@@ -510,6 +546,9 @@ def attendance_report(tenant, start, end, user):
             split("Door list", {"Allowed": sum(1 for i in identities if i.allowed), "Blocked": sum(1 for i in identities if not i.allowed)}),
         ],
         "tables": [
+            table("Trainer attendance", STAFF_COLUMNS, trainer_rows),
+            table("Reception attendance", STAFF_COLUMNS, desk_rows),
+            table("Manager attendance", STAFF_COLUMNS, manager_rows),
             table("Visitors in this period", [
                 ("name", "Name", "text"), ("type", "Type", "text"), ("machine", "Machine ID", "text"),
                 ("visits", "Entries", "number"), ("denied", "Denied", "number"), ("first", "First scan", "datetime"),

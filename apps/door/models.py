@@ -46,6 +46,11 @@ class DoorIdentity(TenantScopedModel):
         MEMBER = "member", "Member"
         FREELANCE_TRAINER = "freelance_trainer", "Freelance trainer"
         FREELANCE_CLIENT = "freelance_client", "Freelance client"
+        EMPLOYEE_TRAINER = "employee_trainer", "Employee trainer"
+        RECEPTIONIST = "receptionist", "Receptionist"
+        MANAGER = "manager", "Manager"
+
+    STAFF_TYPES = ("employee_trainer", "receptionist", "manager")
 
     machine_id = models.PositiveIntegerField()
     person_type = models.CharField(max_length=20, choices=PersonType.choices)
@@ -55,6 +60,9 @@ class DoorIdentity(TenantScopedModel):
                                       on_delete=models.CASCADE, related_name="door_identity")
     client = models.OneToOneField("freelancers.FreelanceClient", null=True, blank=True,
                                   on_delete=models.CASCADE, related_name="door_identity")
+    # Kept (emptied) when the account is deleted, so the bridge still learns to refuse that ID.
+    staff = models.OneToOneField("accounts.User", null=True, blank=True, on_delete=models.SET_NULL,
+                                 related_name="door_identity")
     display_name = models.CharField(max_length=160, blank=True)
     allowed = models.BooleanField(default=False)
     allowed_until = models.DateField(null=True, blank=True)

@@ -193,4 +193,5 @@ class TrainerListView(APIView):
                           "email": u.email, "gender": u.gender, "specialty": u.specialty,
                           "years_experience": u.years_experience, "photo_url": u.photo_url,
                           "certifications": u.certifications,
+                          "machine_id": u.machine_id, "biometric_consent": u.biometric_consent,
                           "joined_on": timezone.localtime(u.date_joined).date().isoformat()} for u in rows])

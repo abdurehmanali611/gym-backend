@@ -15,7 +15,7 @@ class StaffProfile(TestCase):
 
     def create(self, **extra):
         body = {"username": "coach9", "password": "Sturdy-pass-9", "first_name": "Sam",
-                "role": "employee_trainer", **extra}
+                "role": "employee_trainer", "biometric_consent": True, **extra}
         return self.c.post("/api/staff/", body, format="json")
 
     def test_profile_is_saved_and_shown_on_the_trainer_list(self):

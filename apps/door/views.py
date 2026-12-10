@@ -69,7 +69,8 @@ class IdentityViewSet(TenantContextMixin, mixins.ListModelMixin, viewsets.Generi
     def get_queryset(self):
         # A deleted person's identity is kept only so that the bridge learns to refuse them.
         qs = (super().get_queryset().exclude(member__deleted_at__isnull=False)
-              .exclude(freelancer__deleted_at__isnull=False).exclude(client__trainer__deleted_at__isnull=False))
+              .exclude(freelancer__deleted_at__isnull=False).exclude(client__trainer__deleted_at__isnull=False)
+              .exclude(person_type__in=DoorIdentity.STAFF_TYPES, staff__isnull=True))
         p = self.request.query_params
         if p.get("person_type"):
             qs = qs.filter(person_type=p["person_type"])

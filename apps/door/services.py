@@ -57,14 +57,22 @@ def _window(subject, today: date):
 
 def person_kind(person) -> str:
     name = type(person).__name__
+    if name == "User":  # staff are told apart by their role
+        return person.role if person.role in DoorIdentity.STAFF_TYPES else "receptionist"
     return {"Member": "member", "FreelanceTrainer": "freelance_trainer",
             "FreelanceClient": "freelance_client"}[name]
 
 
 def compute_access(person, today: date | None = None):
-    """(allowed, allowed_until, reason) for a member, freelance trainer or client."""
+    """(allowed, allowed_until, reason) for a member, freelance trainer or client, or staff."""
     today = today or timezone.localdate()
     kind = person_kind(person)
+    if kind in DoorIdentity.STAFF_TYPES:  # staff owe the gym nothing: working here is enough
+        if not person.is_active or person.role not in DoorIdentity.STAFF_TYPES:
+            return False, None, "inactive"
+        if not person.biometric_consent:
+            return False, None, "no_consent"
+        return True, None, ""
     if kind == "member":
         if person.deleted_at:
             return False, None, "deleted"
@@ -83,7 +91,8 @@ def compute_access(person, today: date | None = None):
     return _window(trainer, today)
 
 
-_FIELD = {"member": "member", "freelance_trainer": "freelancer", "freelance_client": "client"}
+_FIELD = {"member": "member", "freelance_trainer": "freelancer", "freelance_client": "client",
+          "employee_trainer": "staff", "receptionist": "staff", "manager": "staff"}
 
 
 def sync_identity(person, today: date | None = None) -> DoorIdentity | None:
@@ -101,13 +110,21 @@ def sync_identity(person, today: date | None = None) -> DoorIdentity | None:
             display_name=person.full_name, allowed=allowed, allowed_until=until, reason=reason,
             **{field: person})
     changed = (identity.allowed, identity.allowed_until, identity.reason, identity.display_name,
-               identity.machine_id) != (allowed, until, reason, person.full_name, person.machine_id)
+               identity.machine_id, identity.person_type) != (
+        allowed, until, reason, person.full_name, person.machine_id, kind)
     if changed:
+        identity.person_type = kind
         identity.allowed, identity.allowed_until, identity.reason = allowed, until, reason
         identity.display_name, identity.machine_id = person.full_name, person.machine_id
         identity.changed_at = timezone.now()
         identity.save()
     return identity
+
+
+def revoke_staff(user):
+    """Close the door to an account that is about to be deleted."""
+    DoorIdentity.objects.filter(staff=user).update(
+        allowed=False, allowed_until=None, reason="deleted", changed_at=timezone.now())
 
 
 def refresh_subject(subject):
@@ -121,11 +138,12 @@ def refresh_subject(subject):
 
 def refresh_all(tenant=None, today: date | None = None) -> int:
     """Time-based recompute (run daily): deadlines pass without any event."""
+    from apps.accounts.models import User
     from apps.freelancers.models import FreelanceClient, FreelanceTrainer
     from apps.members.models import Member
 
     n = 0
-    for model in (Member, FreelanceTrainer, FreelanceClient):
+    for model in (Member, FreelanceTrainer, FreelanceClient, User):
         qs = model.objects.exclude(machine_id=None).filter(tenant__status="active").select_related("tenant")
         if tenant is not None:
             qs = qs.filter(tenant=tenant)

@@ -60,6 +60,9 @@ class User(AbstractUser):
     years_experience = models.PositiveSmallIntegerField(null=True, blank=True)
     photo_url = models.URLField(max_length=500, blank=True)
     certifications = models.JSONField(default=list, blank=True)  # image addresses
+    # Reception staff and employee trainers scan at the door too, so their attendance is recorded.
+    biometric_consent = models.BooleanField(default=False)
+    machine_id = models.PositiveIntegerField(null=True, blank=True)
 
     objects = UserManager()
 
@@ -77,3 +80,8 @@ class User(AbstractUser):
     @property
     def display_name(self):
         return self.get_full_name() or self.username
+
+    @property
+    def full_name(self):
+        """The name the door shows, as members and freelancers have."""
+        return self.display_name
