@@ -81,6 +81,31 @@ class StaffCrud(Base):
         self.assertEqual(self.mgr.post(f"/api/class-templates/{tid}/generate/", {"weeks": 99},
                                        format="json").status_code, 400)
 
+    def test_template_runs_on_several_days_from_a_start_date_for_some_weeks(self):
+        start = timezone.localdate() + timedelta(days=3)
+        r = self.mgr.post("/api/class-templates/", {
+            "name": "Spin", "weekdays": [4, 0, 2], "start_time": "07:00", "duration_minutes": 60, "capacity": 10,
+            "room": "Studio A", "starts_on": start.isoformat(), "weeks": 3}, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual((r.json()["weekdays"], r.json()["weekday"]), ([0, 2, 4], 0))
+        t = ClassTemplate.objects.get(pk=r.json()["id"])
+        tz = timezone.get_current_timezone()
+        days = [s.starts_at.astimezone(tz).date() for s in t.sessions.all()]
+        self.assertEqual(len(days), 9)
+        self.assertEqual({d.weekday() for d in days}, {0, 2, 4})
+        self.assertTrue(all(start <= d < start + timedelta(weeks=3) for d in days))
+        # A longer run adds only what is missing, even if the time moved too.
+        longer = self.mgr.patch(f"/api/class-templates/{t.id}/", {"weeks": 4, "start_time": "08:00"}, format="json")
+        self.assertEqual(longer.status_code, 200, longer.content)
+        self.assertEqual(t.sessions.count(), 12)
+
+    def test_template_needs_a_day_and_a_whole_run(self):
+        base = {"name": "Spin", "start_time": "07:00", "duration_minutes": 60, "capacity": 10, "room": "Studio A"}
+        for extra in ({}, {"weekdays": []}, {"weekdays": [7]}, {"weekdays": [1], "weeks": 2},
+                      {"weekdays": [1], "starts_on": timezone.localdate().isoformat()}):
+            r = self.mgr.post("/api/class-templates/", {**base, **extra}, format="json")
+            self.assertEqual(r.status_code, 400, (extra, r.content))
+
     def test_trainer_changes_only_own_sessions_and_sees_own_schedule(self):
         mine = self.session()
         theirs = self.session(trainer=None)

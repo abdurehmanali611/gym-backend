@@ -54,15 +54,37 @@ class TemplateSerializer(_TrainerCheck, serializers.ModelSerializer):
     trainer_name = serializers.SerializerMethodField()
     trainers = serializers.ListField(child=serializers.IntegerField(), required=False, write_only=True)
     generate_weeks = serializers.IntegerField(write_only=True, required=False, min_value=1, max_value=26)
+    weekday = serializers.IntegerField(required=False)
+    weekdays = serializers.ListField(child=serializers.IntegerField(min_value=0, max_value=6), required=False,
+                                     allow_empty=False)
+    weeks = serializers.IntegerField(required=False, allow_null=True, min_value=1, max_value=52)
 
     class Meta:
         model = ClassTemplate
         fields = ["id", "name", "description", "trainer", "trainers", "trainer_name", "weekday", "start_time",
                   "duration_minutes", "capacity", "room", "cancel_cutoff_minutes", "is_active",
-                  "generate_weeks"]
+                  "generate_weeks", "weekdays", "starts_on", "weeks"]
 
     def validate(self, attrs):
+        # Several days may be picked; writing only `weekday` still means that one day.
+        if "weekdays" in attrs:
+            attrs["weekdays"] = sorted(set(attrs["weekdays"]))
+            attrs["weekday"] = attrs["weekdays"][0]
+        elif "weekday" in attrs:
+            attrs["weekdays"] = [attrs["weekday"]]
+        elif self.instance is None:
+            raise serializers.ValidationError({"weekdays": "Pick at least one day."})
+        starts_on = attrs.get("starts_on", getattr(self.instance, "starts_on", None))
+        weeks = attrs.get("weeks", getattr(self.instance, "weeks", None))
+        if bool(starts_on) != bool(weeks):
+            missing = "weeks" if starts_on else "starts_on"
+            raise serializers.ValidationError({missing: "Give both a starting date and a number of weeks."})
         return self._take_trainers(attrs)
+
+    def to_representation(self, obj):
+        data = super().to_representation(obj)
+        data["weekdays"] = obj.days
+        return data
 
     def validate_weekday(self, v):
         if not 0 <= v <= 6:

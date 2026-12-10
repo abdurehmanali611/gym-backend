@@ -283,18 +283,21 @@ def mark_attendance(session: ClassSession, marks: list[dict]) -> int:
 
 
 def generate_sessions(template: ClassTemplate, weeks: int, start=None) -> list[ClassSession]:
-    """Create the template's sessions for the next `weeks` weeks. Idempotent. A trainer who already
-    has a class at one of those times is left off that session, and named in its `left_off`."""
+    """Create the template's sessions on each of its days for `weeks` weeks from `start` (today).
+    Idempotent: one session per day. A trainer who already has a class at one of those times is left
+    off that session, and named in its `left_off`."""
     tz = timezone.get_current_timezone()
     start = start or timezone.localdate()
-    first = start + timedelta(days=(template.weekday - start.weekday()) % 7)
+    wanted = set(template.days)
     made = []
-    for i in range(weeks):
-        day = first + timedelta(weeks=i)
+    for i in range(weeks * 7):
+        day = start + timedelta(days=i)
+        if day.weekday() not in wanted:
+            continue
         starts = timezone.make_aware(datetime.combine(day, template.start_time), tz)
         if starts <= timezone.now():
             continue
-        if ClassSession.objects.filter(template=template, starts_at=starts).exists():
+        if ClassSession.objects.filter(template=template, starts_at__date=day).exists():
             continue
         ends = starts + timedelta(minutes=template.duration_minutes)
         people = template.all_trainers

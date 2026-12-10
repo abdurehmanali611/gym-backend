@@ -23,6 +23,11 @@ class ClassTemplate(_Led, TenantScopedModel):
                                 related_name="+")
     co_trainers = models.ManyToManyField(settings.AUTH_USER_MODEL, blank=True, related_name="co_led_templates")
     weekday = models.PositiveSmallIntegerField(help_text="0 = Monday ... 6 = Sunday")
+    # Every day of the week it is held; `weekday` stays the first of them.
+    weekdays = models.JSONField(default=list, blank=True)
+    # The template runs for `weeks` weeks counted from `starts_on`.
+    starts_on = models.DateField(null=True, blank=True)
+    weeks = models.PositiveSmallIntegerField(null=True, blank=True)
     start_time = models.TimeField()
     duration_minutes = models.PositiveIntegerField(default=60)
     capacity = models.PositiveIntegerField(default=20)
@@ -32,6 +37,10 @@ class ClassTemplate(_Led, TenantScopedModel):
 
     class Meta:
         ordering = ["weekday", "start_time"]
+
+    @property
+    def days(self) -> list:
+        return self.weekdays or [self.weekday]
 
 
 class ClassSession(_Led, TenantScopedModel):

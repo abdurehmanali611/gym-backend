@@ -41,10 +41,12 @@ class TemplateViewSet(TenantContextMixin, viewsets.ModelViewSet):
     perm_map = {"generate": "create"}
 
     def perform_create(self, serializer):
-        weeks = serializer.validated_data.pop("generate_weeks", None)
+        ahead = serializer.validated_data.pop("generate_weeks", None)
         obj = serializer.save(tenant=self.get_request_tenant())
-        if weeks:
-            self._clashes = sum(bool(s.left_off) for s in services.generate_sessions(obj, weeks))
+        if obj.starts_on:
+            self._fill(obj)
+        elif ahead:
+            self._clashes = sum(bool(s.left_off) for s in services.generate_sessions(obj, ahead))
         record(self.request.user, "class_template.created", tenant=obj.tenant, entity="class_template",
                entity_id=obj.id)
 
@@ -55,7 +57,25 @@ class TemplateViewSet(TenantContextMixin, viewsets.ModelViewSet):
 
     def perform_update(self, serializer):
         serializer.validated_data.pop("generate_weeks", None)
-        serializer.save()
+        before = self._schedule(serializer.instance)
+        obj = serializer.save()
+        # New days or a longer run get their sessions; ones already made are left as they are.
+        if obj.starts_on and obj.is_active and self._schedule(obj) != before:
+            self._fill(obj)
+
+    def update(self, request, *args, **kwargs):
+        response = super().update(request, *args, **kwargs)
+        response.data["clashes"] = getattr(self, "_clashes", 0)
+        return response
+
+    @staticmethod
+    def _schedule(t):
+        return (t.days, t.starts_on, t.weeks)
+
+    def _fill(self, t):
+        """Make the sessions of the template's own run."""
+        made = services.generate_sessions(t, t.weeks, start=t.starts_on)
+        self._clashes = sum(bool(s.left_off) for s in made)
 
     @action(detail=True, methods=["post"])
     def generate(self, request, pk=None):

@@ -638,7 +638,7 @@ def classes_report(tenant, start, end, user):
                 ("day", "Day", "text"), ("time", "Time", "text"), ("name", "Class", "text"), ("trainer", "Trainer", "text"),
                 ("minutes", "Minutes", "number"), ("capacity", "Capacity", "number"), ("room", "Room", "text"),
                 ("status", "Status", "status")],
-                [{"day": WEEKDAYS[t.weekday], "time": t.start_time.strftime("%H:%M"), "name": t.name,
+                [{"day": ", ".join(WEEKDAYS[d] for d in t.days), "time": t.start_time.strftime("%H:%M"), "name": t.name,
                   "trainer": led(t), "minutes": t.duration_minutes, "capacity": t.capacity, "room": t.room,
                   "status": "active" if t.is_active else "inactive"} for t in templates]),
         ],
