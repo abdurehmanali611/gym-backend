@@ -45,6 +45,8 @@ class PlanViewSet(_TrainerScoped, TenantContextMixin, viewsets.ModelViewSet):
         p = self.request.query_params
         if p.get("member"):
             qs = qs.filter(member_id=p["member"])
+        if p.get("trainer", "").isdigit():  # plans this trainer wrote
+            qs = qs.filter(trainer_id=p["trainer"])
         if p.get("active") in ("1", "true"):
             qs = qs.filter(is_active=True)
         return qs
@@ -73,6 +75,8 @@ class ProgressViewSet(_TrainerScoped, TenantContextMixin, viewsets.ModelViewSet)
         p = self.request.query_params
         if p.get("member"):
             qs = qs.filter(member_id=p["member"])
+        if p.get("trainer", "").isdigit():  # members this trainer coaches
+            qs = qs.filter(member__assigned_trainer_id=p["trainer"])
         return qs
 
     def perform_create(self, serializer):

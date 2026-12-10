@@ -189,4 +189,8 @@ class TrainerListView(APIView):
         rows = User.objects.filter(tenant=tenant, role=R.EMPLOYEE_TRAINER, is_active=True).order_by("first_name",
                                                                                                     "username")
         return Response([{"id": u.id, "name": u.display_name, "phone": u.phone,
-                          "clients": u.assigned_members.filter(status="active").count()} for u in rows])
+                          "clients": u.assigned_members.filter(status="active").count(),
+                          "email": u.email, "gender": u.gender, "specialty": u.specialty,
+                          "years_experience": u.years_experience, "photo_url": u.photo_url,
+                          "certifications": u.certifications,
+                          "joined_on": timezone.localtime(u.date_joined).date().isoformat()} for u in rows])

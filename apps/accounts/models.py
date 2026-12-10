@@ -54,6 +54,12 @@ class User(AbstractUser):
     custom_role = models.ForeignKey(Role, null=True, blank=True, on_delete=models.SET_NULL,
                                     related_name="users")
     must_change_password = models.BooleanField(default=False)
+    # Staff profile. `email` comes from AbstractUser.
+    gender = models.CharField(max_length=6, blank=True, choices=[("male", "Male"), ("female", "Female")])
+    specialty = models.CharField(max_length=120, blank=True)
+    years_experience = models.PositiveSmallIntegerField(null=True, blank=True)
+    photo_url = models.URLField(max_length=500, blank=True)
+    certifications = models.JSONField(default=list, blank=True)  # image addresses
 
     objects = UserManager()
 

@@ -76,11 +76,15 @@ class ChangePasswordSerializer(serializers.Serializer):
 class StaffSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, required=False, min_length=8)
     custom_role_name = serializers.CharField(source="custom_role.name", read_only=True, default=None)
+    years_experience = serializers.IntegerField(required=False, allow_null=True, min_value=0, max_value=60)
+    certifications = serializers.ListField(child=serializers.URLField(max_length=500), required=False,
+                                           max_length=10)
 
     class Meta:
         model = User
         fields = ["id", "username", "first_name", "last_name", "phone", "role", "custom_role",
-                  "custom_role_name", "is_active", "password", "date_joined"]
+                  "custom_role_name", "is_active", "password", "date_joined", "email", "gender", "specialty",
+                  "years_experience", "photo_url", "certifications"]
         read_only_fields = ["id", "date_joined"]
 
     def _creatable_roles(self):
