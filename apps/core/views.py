@@ -19,17 +19,23 @@ class AuditSerializer(serializers.ModelSerializer):
 
 
 # An audit action reads "<thing>.<verb>"; an area is a set of things. Whatever is in
-# none of them is "setup" (the branch, devices, and anything added later).
+# none of them is "setup" (the branch, devices, and anything added later). "system" is
+# everything that is neither money nor people, so it takes in "activity" and "setup".
 AUDIT_AREAS = {
     "money": ["payment", "walkin", "expense", "cash_closing", "apex_payment", "bank_account", "instruction"],
     "people": ["member", "staff", "freelancer", "freelance_client", "owner", "owner_group", "lead", "link",
-               "link_event"],
-    "activity": ["class_session", "class_template", "class_booking", "announcement", "workout_plan", "feedback"],
+               "link_event", "class_booking", "workout_plan", "feedback"],
+    "activity": ["class_session", "class_template", "announcement"],
 }
 
 
 def _area_q(area: str) -> Q:
-    things = AUDIT_AREAS[area] if area in AUDIT_AREAS else [t for ts in AUDIT_AREAS.values() for t in ts]
+    if area in AUDIT_AREAS:
+        things = AUDIT_AREAS[area]
+    elif area == "system":
+        things = AUDIT_AREAS["money"] + AUDIT_AREAS["people"]
+    else:
+        things = [t for ts in AUDIT_AREAS.values() for t in ts]
     q = Q()
     for thing in things:
         q |= Q(action__startswith=f"{thing}.")
@@ -80,7 +86,7 @@ class AuditViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
         area = self.request.query_params.get("area")
         if not area:
             return qs
-        if area not in AUDIT_AREAS and area != "setup":
+        if area not in AUDIT_AREAS and area not in ("setup", "system"):
             raise ValidationError({"area": "Unknown area."})
         return qs.filter(_area_q(area))
 
@@ -98,7 +104,7 @@ class AuditViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
         """Totals per area, and the people and actions there are to filter by."""
         dated = self._dated(self._scoped())
         by_actor = self._by_actor(dated)
-        counts = {area: by_actor.filter(_area_q(area)).count() for area in [*AUDIT_AREAS, "setup"]}
+        counts = {area: by_actor.filter(_area_q(area)).count() for area in [*AUDIT_AREAS, "setup", "system"]}
         counts["all"] = by_actor.count()
         return Response({
             "counts": counts,
