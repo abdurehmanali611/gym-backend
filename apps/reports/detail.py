@@ -323,7 +323,7 @@ def trainers_report(tenant, start, end, user):
             kpi("Branch trainers", len(staff), sub=f"{sum(1 for u in staff if u.is_active)} active"),
             kpi("Freelance trainers", len(free), sub=f"{sum(1 for f in free if f.link_status == 'active' and f.status == 'active')} active"),
             kpi("Clients coached", sum(assigned.values()) + sum(f.n for f in free), sub="Branch and freelance"),
-            kpi("Classes taught", sum(taught.values()), sub="Scheduled in this period"),
+            kpi("Events and classes taught", sum(taught.values()), sub="Scheduled in this period"),
             kpi("Freelance fees", num(sum(paid.values(), Decimal(0))), "money", "Approved in this period"),
             kpi("Fees owed", num(sum(owed.values(), Decimal(0))), "money", "Unpaid right now"),
         ],
@@ -334,14 +334,14 @@ def trainers_report(tenant, start, end, user):
             split("Trainer type", {"Branch trainers": len(staff), "Freelance trainers": len(free)}),
             split("Members per branch trainer", {person(u): assigned.get(u.id, 0) for u in staff}, type_="hbar"),
             split("Clients per freelance trainer", {f.full_name: f.n for f in free}, type_="hbar"),
-            split("Classes per trainer", {person(u): taught.get(u.id, 0) for u in staff}, type_="hbar", note="In this period"),
+            split("Events and classes per trainer", {person(u): taught.get(u.id, 0) for u in staff}, type_="hbar", note="In this period"),
         ],
         "tables": [
             table("Branch trainers", [
                 ("name", "Trainer", "text"), ("phone", "Phone", "text"), ("status", "Status", "status"),
                 ("members", "Members", "number"), ("plans", "Active workout plans", "number"),
-                ("records", "Progress logged", "number"), ("classes", "Classes", "number"),
-                ("attended", "Class attendances", "number"), ("joined", "Since", "date")],
+                ("records", "Progress logged", "number"), ("classes", "Events and classes", "number"),
+                ("attended", "Attendances", "number"), ("joined", "Since", "date")],
                 [{"name": person(u), "phone": u.phone, "status": "active" if u.is_active else "inactive",
                   "members": assigned.get(u.id, 0), "plans": wplans.get(u.id, 0), "records": records.get(u.id, 0),
                   "classes": taught.get(u.id, 0), "attended": attended.get(u.id, 0),
@@ -615,12 +615,12 @@ def classes_report(tenant, start, end, user):
                 cancelled=[(day_of(at), 1) for at, s in history if s != "scheduled"]),
                 [("held", "Scheduled"), ("cancelled", "Cancelled")], wide=True, stacked=True, note=line.caption()),
             split("Booking status", Counter(title(b.status) for b in bookings)),
-            split("Bookings per class", by_class, type_="hbar"),
+            split("Bookings per event or class", by_class, type_="hbar"),
             split("Sessions per trainer", by_trainer, type_="hbar"),
         ],
         "tables": [
             table("Sessions in this period", [
-                ("when", "Starts", "datetime"), ("name", "Class", "text"), ("trainer", "Trainer", "text"),
+                ("when", "Starts", "datetime"), ("name", "Event or class", "text"), ("trainer", "Trainer", "text"),
                 ("room", "Room", "text"), ("capacity", "Capacity", "number"), ("booked", "Booked", "number"),
                 ("attended", "Attended", "number"), ("waitlist", "Waitlist", "number"), ("fill", "Fill", "percent"),
                 ("status", "Status", "status")],
@@ -629,13 +629,13 @@ def classes_report(tenant, start, end, user):
                   "waitlist": counts[s.id]["waitlist"], "fill": round(100 * taken(s) / s.capacity) if s.capacity else 0,
                   "status": s.status} for s in sessions]),
             table("Bookings", [
-                ("when", "Class time", "datetime"), ("class", "Class", "text"), ("member", "Member", "text"),
+                ("when", "Time", "datetime"), ("class", "Event or class", "text"), ("member", "Member", "text"),
                 ("phone", "Phone", "text"), ("status", "Status", "status"), ("by", "Booked by", "text")],
                 [{"when": stamp(b.session.starts_at), "class": b.session.name, "member": b.member.full_name,
                   "phone": b.member.phone, "status": b.status, "by": person(b.booked_by)}
                  for b in sorted(bookings, key=lambda b: b.session.starts_at, reverse=True)]),
             table("Weekly timetable", [
-                ("day", "Day", "text"), ("time", "Time", "text"), ("name", "Class", "text"), ("trainer", "Trainer", "text"),
+                ("day", "Day", "text"), ("time", "Time", "text"), ("name", "Event or class", "text"), ("trainer", "Trainer", "text"),
                 ("minutes", "Minutes", "number"), ("capacity", "Capacity", "number"), ("room", "Room", "text"),
                 ("status", "Status", "status")],
                 [{"day": ", ".join(WEEKDAYS[d] for d in t.days), "time": t.start_time.strftime("%H:%M"), "name": t.name,

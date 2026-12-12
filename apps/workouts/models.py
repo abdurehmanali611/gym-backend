@@ -4,7 +4,25 @@ from django.db import models
 from apps.core.models import TenantScopedModel
 
 
-class WorkoutPlan(TenantScopedModel):
+class Reviewed(models.Model):
+    """What the front desk thought of what a trainer wrote (see apps.remarks)."""
+
+    class Review(models.TextChoices):
+        PENDING = "pending", "Pending"
+        ACCEPTED = "accepted", "Accepted"
+        SENT_BACK = "sent_back", "Sent back"
+
+    review_status = models.CharField(max_length=10, choices=Review.choices, default=Review.PENDING)
+    review_comment = models.CharField(max_length=500, blank=True)
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                    related_name="+")
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        abstract = True
+
+
+class WorkoutPlan(Reviewed, TenantScopedModel):
     """A trainer's plan for one member. `days` is structured JSON:
     [{"day": "Monday", "name": "Push", "exercises": [{"name": "Bench press", "sets": 4, "reps": "8-10",
     "rest_seconds": 90, "note": ""}]}]."""
@@ -21,7 +39,7 @@ class WorkoutPlan(TenantScopedModel):
         ordering = ["-is_active", "-created_at", "-id"]
 
 
-class ProgressEntry(TenantScopedModel):
+class ProgressEntry(Reviewed, TenantScopedModel):
     member = models.ForeignKey("members.Member", on_delete=models.CASCADE, related_name="progress")
     date = models.DateField()
     weight = models.DecimalField(max_digits=5, decimal_places=1, null=True, blank=True, help_text="kg")

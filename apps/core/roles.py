@@ -38,6 +38,8 @@ MODULES = [
     # phase 2
     "classes", "workouts", "announcements", "cashbook", "notifications", "group",
     "platform", "leads", "agents", "support", "feedback",
+    # what the front desk records about trainers
+    "remarks",
 ]
 
 _ALL = {VIEW, CREATE, EDIT, DELETE}
@@ -64,6 +66,7 @@ TEMPLATES: dict[str, dict[str, set[str]]] = {
         "walkins": {VIEW}, "door": _ALL, "freelancers": {VIEW, EDIT, DELETE},
         "classes": _ALL, "workouts": {VIEW}, "announcements": _ALL, "cashbook": _ALL | {APPROVE},
         "notifications": {VIEW, EDIT}, "support": {VIEW, CREATE}, "feedback": {VIEW, CREATE},
+        "remarks": {VIEW},
     },
     RECEPTIONIST: {
         "members": {VIEW, CREATE, EDIT, DELETE}, "plans": {VIEW}, "instructions": {VIEW, CREATE, EDIT},
@@ -71,6 +74,7 @@ TEMPLATES: dict[str, dict[str, set[str]]] = {
         "walkins": {VIEW, CREATE, EDIT, DELETE}, "door": {VIEW}, "freelancers": {VIEW, CREATE, EDIT, DELETE},
         "classes": {VIEW, EDIT}, "workouts": {VIEW}, "announcements": {VIEW},  # the manager makes the classes
         "cashbook": {VIEW, CREATE}, "notifications": {VIEW, EDIT}, "feedback": {VIEW, CREATE},
+        "remarks": {VIEW, CREATE, EDIT},
     },
     EMPLOYEE_TRAINER: {"members": {VIEW}, "plans": {VIEW}, "classes": {VIEW, EDIT}, "workouts": _ALL,
                        "announcements": {VIEW}, "notifications": {VIEW, EDIT}},

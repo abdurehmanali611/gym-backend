@@ -34,6 +34,14 @@ class _TrainerScoped:
             raise PermissionDenied("This member is not assigned to you.")
 
 
+def _resubmit(serializer, fields):
+    """An edit that changes what was reviewed puts the entry back to pending."""
+    old = serializer.instance
+    if any(k in serializer.validated_data and serializer.validated_data[k] != getattr(old, k) for k in fields):
+        return {"review_status": "pending", "review_comment": "", "reviewed_by": None, "reviewed_at": None}
+    return {}
+
+
 class PlanViewSet(_TrainerScoped, TenantContextMixin, viewsets.ModelViewSet):
     module = "workouts"
     permission_classes = [ModulePermission]
@@ -59,7 +67,7 @@ class PlanViewSet(_TrainerScoped, TenantContextMixin, viewsets.ModelViewSet):
                entity_id=obj.id, member=member.id)
 
     def perform_update(self, serializer):
-        obj = serializer.save()
+        obj = serializer.save(**_resubmit(serializer, ("title", "notes", "days")))
         record(self.request.user, "workout_plan.updated", tenant=obj.tenant, entity="workout_plan",
                entity_id=obj.id)
 
@@ -78,6 +86,9 @@ class ProgressViewSet(_TrainerScoped, TenantContextMixin, viewsets.ModelViewSet)
         if p.get("trainer", "").isdigit():  # members this trainer coaches
             qs = qs.filter(member__assigned_trainer_id=p["trainer"])
         return qs
+
+    def perform_update(self, serializer):
+        serializer.save(**_resubmit(serializer, ("date", "weight", "body_fat", "measurements", "note")))
 
     def perform_create(self, serializer):
         member = serializer.validated_data["member"]

@@ -41,11 +41,16 @@ def clashes(tenant, trainer_ids, starts, ends, exclude=()) -> list[ClassSession]
         .exclude(pk__in=[x for x in exclude if x]).distinct().order_by("starts_at", "id"))
 
 
+def label(session) -> str:
+    """What a session is called: a template makes classes, one scheduled on its own is an event."""
+    return "class" if session.template_id else "event"
+
+
 class TrainerClash(Exception):
     """A trainer would be in two classes at once. `body()` is what the client is told."""
 
     def __init__(self, tenant, trainers, starts, ends, found, exclude=()):
-        super().__init__("A trainer already has a class at this time.")
+        super().__init__("A trainer is already booked at this time.")
         self.tenant, self.trainers, self.starts, self.ends = tenant, list(trainers), starts, ends
         self.found, self.exclude = found, list(exclude)
 
@@ -87,7 +92,7 @@ def merge_sessions(tenant, into_ids, draft: dict, people: list, source: ClassSes
                    .filter(tenant=tenant, pk__in=into_ids, status=ClassSession.Status.SCHEDULED)
                    .order_by("starts_at", "id"))
     if not targets or len(targets) != len(set(into_ids)) or (source and source.id in into_ids):
-        raise BookingError("The classes to merge with have changed. Check the schedule and try again.",
+        raise BookingError("What you are merging with has changed. Check the schedule and try again.",
                            "merge_stale")
     keeper = targets[0]
     absorbed = targets[1:] + ([source] if source else [])
@@ -150,8 +155,8 @@ def merge_sessions(tenant, into_ids, draft: dict, people: list, source: ClassSes
     for member_id, b in before.items():
         if b.member.user_id and told[member_id] != (starts, name):
             notifications.notify(
-                b.member.user, "class_changed", "Class updated",
-                f"Your class {told[member_id][1]} is now part of {name} on {when}.",
+                b.member.user, "class_changed", "Booking updated",
+                f"Your booking for {told[member_id][1]} is now part of {name} on {when}.",
                 data={"session_id": keeper.id}, tenant=tenant,
                 dedupe_key=f"session:{keeper.id}:merged:{member_id}:{keeper.updated_at.timestamp()}")
     return keeper
@@ -167,27 +172,27 @@ def seats_left(session) -> int:
 
 def assert_member_can_book(member):
     if member.status != "active":
-        raise BookingError("Only active members can book classes.", "member_not_active", 403)
+        raise BookingError("Only active members can book.", "member_not_active", 403)
     ev = pay.evaluate_subject(member)
     if ev.needs_setup:
         raise BookingError("Your membership has no payment plan yet. Ask the front desk.", "no_payment_plan", 403)
     if ev.blocked:
-        raise BookingError("Your payment is overdue. Pay to book classes.", "payment_overdue", 403)
+        raise BookingError("Your payment is overdue. Pay to book.", "payment_overdue", 403)
 
 
 @transaction.atomic
 def book(session: ClassSession, member, *, by=None) -> Booking:
     session = ClassSession.objects.select_for_update().get(pk=session.pk)
     if session.tenant_id != member.tenant_id:
-        raise BookingError("Unknown class.", "not_found", 404)
+        raise BookingError("Unknown event or class.", "not_found", 404)
     if session.status != ClassSession.Status.SCHEDULED:
-        raise BookingError("This class was cancelled.", "session_cancelled")
+        raise BookingError(f"This {label(session)} was cancelled.", "session_cancelled")
     if session.starts_at <= timezone.now():
-        raise BookingError("This class already started.", "session_started")
+        raise BookingError(f"This {label(session)} already started.", "session_started")
     assert_member_can_book(member)
     existing = Booking.objects.filter(session=session, member=member).first()
     if existing and existing.status != Booking.Status.CANCELLED:
-        raise BookingError("You already have a booking for this class.", "already_booked")
+        raise BookingError(f"You already have a booking for this {label(session)}.", "already_booked")
     status = Booking.Status.BOOKED if taken_seats(session) < session.capacity else Booking.Status.WAITLIST
     now = timezone.now()
     if existing:  # re-booking after a cancel reuses the row (one booking per member per session)
@@ -231,7 +236,7 @@ def cancel(booking: Booking, *, by_member: bool) -> Booking:
         cutoff = session.starts_at - timedelta(minutes=session.cancel_cutoff_minutes)
         if timezone.now() >= cutoff:
             raise BookingError(
-                f"Bookings can be cancelled up to {session.cancel_cutoff_minutes} minutes before the class.",
+                f"Bookings can be cancelled up to {session.cancel_cutoff_minutes} minutes before the {label(session)}.",
                 "cancel_cutoff")
     was_booked = booking.status == Booking.Status.BOOKED
     booking.status, booking.cancelled_at, booking.waitlisted_at = Booking.Status.CANCELLED, timezone.now(), None
@@ -252,7 +257,7 @@ def cancel_session(session: ClassSession, reason: str = ""):
         b.save(update_fields=["status", "cancelled_at", "updated_at"])
         if b.member.user_id:
             why = f" {reason}" if reason else ""
-            notifications.notify(b.member.user, "class_cancelled", "Class cancelled",
+            notifications.notify(b.member.user, "class_cancelled", f"{label(session).title()} cancelled",
                                  f"{session.name} on {timezone.localtime(session.starts_at):%b %d at %H:%M} was cancelled.{why}",
                                  data={"session_id": session.id}, tenant=session.tenant,
                                  dedupe_key=f"session:{session.id}:cancelled")
@@ -268,7 +273,7 @@ def mark_attendance(session: ClassSession, marks: list[dict]) -> int:
     for m in marks:
         b = bookings.get(m["booking"])
         if b is None:
-            raise BookingError("Unknown booking for this class.", "unknown_booking", 400)
+            raise BookingError("Unknown booking for this event or class.", "unknown_booking", 400)
         if m["attended"]:
             if b.status not in (Booking.Status.BOOKED, Booking.Status.ATTENDED):
                 raise BookingError("Only booked members can be marked as attended.", "not_booked", 400)

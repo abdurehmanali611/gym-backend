@@ -57,6 +57,7 @@ INSTALLED_APPS = [
     "apps.chat",
     "apps.cashbook",
     "apps.apex",
+    "apps.remarks",
 ]
 
 MIDDLEWARE = [

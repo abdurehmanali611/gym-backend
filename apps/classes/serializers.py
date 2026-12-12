@@ -108,14 +108,19 @@ class SessionSerializer(_TrainerCheck, serializers.ModelSerializer):
     waitlist_count = serializers.SerializerMethodField()
     seats_left = serializers.SerializerMethodField()
     run = serializers.SerializerMethodField()
+    kind = serializers.SerializerMethodField()
 
     class Meta:
         model = ClassSession
         fields = ["id", "template", "name", "description", "trainer", "trainers", "trainer_name", "starts_at", "ends_at",
                   "capacity", "room", "cancel_cutoff_minutes", "status", "booked_count", "waitlist_count",
-                  "seats_left", "run"]
+                  "seats_left", "run", "kind"]
         read_only_fields = ["id", "template", "status"]
         extra_kwargs = {"ends_at": {"required": False}}
+
+    def get_kind(self, obj):
+        """A template makes classes; anything scheduled on its own is an event."""
+        return "class" if obj.template_id else "event"
 
     def get_run(self, obj):
         """The dates this daily class runs over, or null for a single class."""
@@ -183,7 +188,7 @@ class RunSerializer(_TrainerCheck, serializers.Serializer):
         if last < first:
             raise serializers.ValidationError({"to_date": "Must be on or after the start date."})
         if (last - first).days >= runs.MAX_DAYS:
-            raise serializers.ValidationError({"to_date": "A class can run for one year at most."})
+            raise serializers.ValidationError({"to_date": "An event can run for one year at most."})
         if attrs["end_time"] <= start:
             raise serializers.ValidationError({"end_time": "Must be after the start time."})
         attrs.setdefault("trainers", [])
@@ -220,11 +225,15 @@ class MySessionSerializer(serializers.ModelSerializer):
     trainer_name = serializers.SerializerMethodField()
     seats_left = serializers.SerializerMethodField()
     my_booking = serializers.SerializerMethodField()
+    kind = serializers.SerializerMethodField()
+
+    def get_kind(self, obj):
+        return "class" if obj.template_id else "event"
 
     class Meta:
         model = ClassSession
         fields = ["id", "name", "description", "trainer_name", "starts_at", "ends_at", "capacity", "room",
-                  "cancel_cutoff_minutes", "status", "seats_left", "my_booking"]
+                  "cancel_cutoff_minutes", "status", "seats_left", "my_booking", "kind"]
 
     def get_trainer_name(self, obj):
         return ", ".join(u.display_name for u in obj.all_trainers) or None

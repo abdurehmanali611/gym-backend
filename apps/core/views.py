@@ -24,7 +24,8 @@ class AuditSerializer(serializers.ModelSerializer):
 AUDIT_AREAS = {
     "money": ["payment", "walkin", "expense", "cash_closing", "apex_payment", "bank_account", "instruction"],
     "people": ["member", "staff", "freelancer", "freelance_client", "owner", "owner_group", "lead", "link",
-               "link_event", "class_booking", "workout_plan", "feedback"],
+               "link_event", "class_booking", "workout_plan", "feedback", "session_outcome", "review",
+               "trainer_feedback"],
     "activity": ["class_session", "class_template", "announcement"],
 }
 

@@ -84,7 +84,7 @@ def delete_sessions(sessions) -> int:
     now = timezone.now()
     for s in sessions:
         if s.status == ClassSession.Status.SCHEDULED and s.starts_at > now:
-            _tell(s, "class_cancelled", "Class cancelled",
+            _tell(s, "class_cancelled", f"{services.label(s).title()} cancelled",
                   f"{s.name} on {timezone.localtime(s.starts_at):%b %d at %H:%M} was removed from the schedule.",
                   f"session:{s.id}:deleted")
         s.delete()
@@ -182,7 +182,7 @@ def _write(tenant, session, fields, people, starts, ends, series) -> ClassSessio
     session.save()
     session.co_trainers.set(people[1:])
     if moved and session.status == ClassSession.Status.SCHEDULED and starts > timezone.now():
-        _tell(session, "class_changed", "Class time changed",
+        _tell(session, "class_changed", f"{services.label(session).title()} time changed",
               f"{session.name} is now on {timezone.localtime(starts):%b %d at %H:%M}.",
               f"session:{session.id}:moved:{session.updated_at.timestamp()}")
     if session.status == ClassSession.Status.SCHEDULED:

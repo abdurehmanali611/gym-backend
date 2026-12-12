@@ -131,7 +131,7 @@ class SessionViewSet(TenantContextMixin, viewsets.ModelViewSet):
         writing = self.request.method not in ("GET", "HEAD", "OPTIONS")
         if writing and self.action != "book" and _is_trainer(self.request.user) \
                 and self.request.user.id not in [u.id for u in obj.all_trainers]:
-            raise PermissionDenied("You can only change your own classes.")
+            raise PermissionDenied("You can only change your own events and classes.")
         return obj
 
     @transaction.atomic
@@ -164,7 +164,7 @@ class SessionViewSet(TenantContextMixin, viewsets.ModelViewSet):
 
     def create(self, request, *args, **kwargs):
         if _is_trainer(request.user):
-            raise PermissionDenied("Trainers cannot create classes.")
+            raise PermissionDenied("Trainers cannot create events.")
         try:
             return super().create(request, *args, **kwargs)
         except services.TrainerClash as clash:
@@ -181,16 +181,16 @@ class SessionViewSet(TenantContextMixin, viewsets.ModelViewSet):
         """Merge a new or edited session with the ones it clashes with. Body: the session's fields,
         `into` [ids to merge with] and, when editing, `session` (its id)."""
         if _is_trainer(request.user):
-            raise PermissionDenied("Trainers cannot merge classes.")
+            raise PermissionDenied("Trainers cannot merge events.")
         tenant = self.get_request_tenant()
         into = request.data.get("into")
         if not isinstance(into, list) or not into or not all(isinstance(i, int) for i in into):
-            raise ValidationError({"into": "Choose the classes to merge with."})
+            raise ValidationError({"into": "Choose what to merge with."})
         source = None
         if request.data.get("session"):
             source = ClassSession.objects.filter(tenant=tenant, pk=request.data["session"], status="scheduled").first()
             if source is None:
-                raise ValidationError({"session": "That class is no longer scheduled."})
+                raise ValidationError({"session": "That event is no longer scheduled."})
         ser = self.get_serializer(source, data=request.data)
         ser.is_valid(raise_exception=True)
         try:
@@ -208,7 +208,7 @@ class SessionViewSet(TenantContextMixin, viewsets.ModelViewSet):
         for classes the manager left open; changing trainers already there is the manager's."""
         session = self.get_object()
         if session.all_trainers and not user_can(request.user, "classes", R.CREATE):
-            raise ValidationError("This class already has a trainer. The manager changes it.")
+            raise ValidationError(f"This {services.label(session)} already has a trainer. The manager changes it.")
         ser = AssignSerializer(data=request.data, context={**self.get_serializer_context(), "tenant": session.tenant})
         ser.is_valid(raise_exception=True)
         try:
@@ -224,7 +224,7 @@ class SessionViewSet(TenantContextMixin, viewsets.ModelViewSet):
         now = timezone.now()
         days = [s for s in runs.run_of(session) if s.starts_at > now and s.status == ClassSession.Status.SCHEDULED]
         if not days:
-            raise ValidationError("This class is over or cancelled, so there is nobody to assign.")
+            raise ValidationError(f"This {services.label(session)} is over or cancelled, so there is nobody to assign.")
         for day in days:
             services.assert_trainers_free(session.tenant, people, day.starts_at, day.ends_at, [day.id])
         for day in days:
@@ -245,7 +245,7 @@ class SessionViewSet(TenantContextMixin, viewsets.ModelViewSet):
 
     def _save_run(self, request, source):
         if _is_trainer(request.user):
-            raise PermissionDenied("Trainers cannot schedule classes.")
+            raise PermissionDenied("Trainers cannot schedule events.")
         tenant = source.tenant if source else self.get_request_tenant()
         ser = RunSerializer(data=request.data, context={**self.get_serializer_context(), "tenant": tenant})
         ser.is_valid(raise_exception=True)
@@ -255,7 +255,7 @@ class SessionViewSet(TenantContextMixin, viewsets.ModelViewSet):
 
         def may_delete():
             if not user_can(request.user, "classes", R.DELETE):
-                raise PermissionDenied("Your role cannot remove days from a class. Keep all its dates.")
+                raise PermissionDenied("Your role cannot remove days from an event. Keep all its dates.")
 
         try:
             done = runs.save_run(tenant, source=source, fields=data, people=people, into=into,
@@ -288,7 +288,7 @@ class SessionViewSet(TenantContextMixin, viewsets.ModelViewSet):
     def cancel(self, request, pk=None):
         session = self.get_object()
         if session.status == ClassSession.Status.CANCELLED:
-            raise ValidationError("This class is already cancelled.")
+            raise ValidationError(f"This {services.label(session)} is already cancelled.")
         n = services.cancel_session(session, str(request.data.get("reason", ""))[:200])
         record(request.user, "class_session.cancelled", tenant=session.tenant, entity="class_session",
                entity_id=session.id, bookings=n)
@@ -440,7 +440,7 @@ class MyClassViewSet(viewsets.GenericViewSet):
         session = self.get_object()
         booking = Booking.objects.filter(session=session, member=member).exclude(status="cancelled").first()
         if booking is None:
-            raise NotFound("You have no booking for this class.")
+            raise NotFound(f"You have no booking for this {services.label(session)}.")
         services.cancel(booking, by_member=True)
         record(request.user, "class_booking.cancelled", tenant=member.tenant, entity="booking",
                entity_id=booking.id)

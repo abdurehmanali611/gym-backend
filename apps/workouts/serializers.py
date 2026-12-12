@@ -30,8 +30,9 @@ class PlanSerializer(serializers.ModelSerializer):
     class Meta:
         model = WorkoutPlan
         fields = ["id", "member", "member_name", "trainer", "trainer_name", "title", "notes", "days",
-                  "is_active", "created_at", "updated_at"]
-        read_only_fields = ["id", "trainer", "created_at", "updated_at"]
+                  "is_active", "created_at", "updated_at", "review_status", "review_comment", "reviewed_at"]
+        read_only_fields = ["id", "trainer", "created_at", "updated_at", "review_status", "review_comment",
+                            "reviewed_at"]
 
     def validate_days(self, value):
         return validate_days(value)
@@ -59,8 +60,8 @@ class ProgressSerializer(serializers.ModelSerializer):
     class Meta:
         model = ProgressEntry
         fields = ["id", "member", "member_name", "date", "weight", "body_fat", "measurements", "note",
-                  "recorded_by", "recorded_by_name", "created_at"]
-        read_only_fields = ["id", "recorded_by", "created_at"]
+                  "recorded_by", "recorded_by_name", "created_at", "review_status", "review_comment", "reviewed_at"]
+        read_only_fields = ["id", "recorded_by", "created_at", "review_status", "review_comment", "reviewed_at"]
         extra_kwargs = {"date": {"required": False}}
 
     def validate_member(self, member):
