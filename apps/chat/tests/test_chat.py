@@ -85,3 +85,20 @@ class Chat(TestCase):
     def test_empty_and_oversized_messages_are_refused(self):
         self.assertEqual(self.send(self.trainer, self.mine(), "   ").status_code, 400)
         self.assertEqual(self.send(self.trainer, self.mine(), "x" * 2001).status_code, 400)
+
+    def test_pictures_travel_with_or_without_words(self):
+        shots = [f"https://res.cloudinary.com/demo/image/upload/{n}.jpg" for n in range(5)]
+        r = self.trainer.post(self.mine(), {"images": shots}, format="json")
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual((r.json()["body"], r.json()["images"]), ("", shots))
+        self.assertEqual(self.trainer.get("/api/trainer/chats/").json()[0]["last_message"]["body"], "Sent 5 images")
+        self.assertEqual(self.member.get("/api/me/chat/messages/").json()[0]["images"], shots)
+        self.assertEqual(self.member.post("/api/me/chat/messages/", {"images": shots[:1]}, format="json").status_code, 201)
+
+        sent = self.trainer.post("/api/trainer/chats/broadcast/", {"body": "Look", "images": shots[:2]}, format="json")
+        self.assertEqual(sent.status_code, 201)
+
+    def test_bad_pictures_are_refused(self):
+        six = [f"https://example.com/{n}.jpg" for n in range(6)]
+        for payload in ({"images": six}, {"images": ["not a link"]}, {"images": []}, {"body": "  "}):
+            self.assertEqual(self.trainer.post(self.mine(), payload, format="json").status_code, 400, payload)

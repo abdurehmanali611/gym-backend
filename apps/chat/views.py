@@ -19,10 +19,23 @@ HISTORY = 200
 
 
 class MessageSerializer(serializers.ModelSerializer):
+    """A message is text, pictures, or both."""
+
+    images = serializers.ListField(
+        child=serializers.URLField(max_length=500), required=False, max_length=ChatMessage.MAX_IMAGES,
+        error_messages={"max_length": f"Attach up to {ChatMessage.MAX_IMAGES} images."})
+
     class Meta:
         model = ChatMessage
-        fields = ["id", "body", "from_member", "created_at"]
+        fields = ["id", "body", "images", "from_member", "created_at"]
         read_only_fields = ["id", "from_member", "created_at"]
+
+    def validate(self, attrs):
+        attrs.setdefault("body", "")
+        attrs.setdefault("images", [])
+        if not attrs["body"] and not attrs["images"]:
+            raise serializers.ValidationError({"body": "Write a message or add a picture."})
+        return attrs
 
 
 class AudienceSerializer(serializers.Serializer):
@@ -31,10 +44,18 @@ class AudienceSerializer(serializers.Serializer):
     members = serializers.ListField(child=serializers.IntegerField(), allow_empty=False, required=False)
 
 
-def _text(request) -> str:
+def _content(request) -> dict:
+    """`{body, images}` as sent."""
     serializer = MessageSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
-    return serializer.validated_data["body"]
+    return serializer.validated_data
+
+
+def _preview(body: str, images) -> str:
+    """The line a list or a notification shows for a message."""
+    if body:
+        return body
+    return "Sent an image" if len(images) == 1 else f"Sent {len(images)} images"
 
 
 def _history(member, trainer):
@@ -83,7 +104,7 @@ class TrainerChatsView(_TrainerView):
         for r in sorted(rows, key=lambda r: r["last_id"], reverse=True):
             m = last[r["last_id"]]
             out.append({"member": r["member_id"], "unread": r["unread"],
-                        "last_message": {"body": m.body, "created_at": m.created_at, "from_member": m.from_member}})
+                        "last_message": {"body": _preview(m.body, m.images), "created_at": m.created_at, "from_member": m.from_member}})
         return Response(out)
 
 
@@ -96,9 +117,9 @@ class TrainerMessagesView(_TrainerView):
     def post(self, request, member_id):
         member = self.member(member_id)
         message = ChatMessage.objects.create(tenant=member.tenant, member=member, trainer=request.user,
-                                             from_member=False, body=_text(request))
+                                             from_member=False, **_content(request))
         if member.user is not None:
-            notify(member.user, "chat_message", request.user.display_name, message.body,
+            notify(member.user, "chat_message", request.user.display_name, _preview(message.body, message.images),
                    data={"trainer_id": request.user.id}, tenant=member.tenant)
         return Response(MessageSerializer(message).data, status=status.HTTP_201_CREATED)
 
@@ -114,7 +135,7 @@ class TrainerBroadcastView(_TrainerView):
     or of those listed in `members`."""
 
     def post(self, request):
-        body = _text(request)
+        content = _content(request)
         audience = AudienceSerializer(data=request.data)
         audience.is_valid(raise_exception=True)
         chosen = audience.validated_data.get("members")
@@ -126,11 +147,11 @@ class TrainerBroadcastView(_TrainerView):
         if chosen is not None and len(members) != len(set(chosen)):
             raise PermissionDenied("Some of these members are not assigned to you.")
         ChatMessage.objects.bulk_create([
-            ChatMessage(tenant=m.tenant, member=m, trainer=request.user, from_member=False, body=body)
+            ChatMessage(tenant=m.tenant, member=m, trainer=request.user, from_member=False, **content)
             for m in members])
         users = [m.user for m in members if m.user is not None]
         if users:
-            notify_many(users, "chat_message", request.user.display_name, body,
+            notify_many(users, "chat_message", request.user.display_name, _preview(content["body"], content["images"]),
                         data={"trainer_id": request.user.id}, tenant=members[0].tenant)
         return Response({"sent": len(members)}, status=status.HTTP_201_CREATED)
 
@@ -177,8 +198,8 @@ class MyMessagesView(_MyView):
         if trainer is None:
             raise PermissionDenied("No trainer is assigned to you yet.")
         message = ChatMessage.objects.create(tenant=member.tenant, member=member, trainer=trainer,
-                                             from_member=True, body=_text(request))
-        notify(trainer, "chat_message", member.full_name, message.body, data={"member_id": member.id},
+                                             from_member=True, **_content(request))
+        notify(trainer, "chat_message", member.full_name, _preview(message.body, message.images), data={"member_id": member.id},
                tenant=member.tenant)
         return Response(MessageSerializer(message).data, status=status.HTTP_201_CREATED)
 
