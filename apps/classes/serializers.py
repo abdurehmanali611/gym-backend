@@ -233,7 +233,7 @@ class MySessionSerializer(serializers.ModelSerializer):
     class Meta:
         model = ClassSession
         fields = ["id", "name", "description", "trainer_name", "starts_at", "ends_at", "capacity", "room",
-                  "cancel_cutoff_minutes", "status", "seats_left", "my_booking", "kind"]
+                  "cancel_cutoff_minutes", "status", "seats_left", "my_booking", "template", "kind"]
 
     def get_trainer_name(self, obj):
         return ", ".join(u.display_name for u in obj.all_trainers) or None

@@ -175,6 +175,19 @@ class Booking_(Base):
         mine = client_for(self.u1).get("/api/me/bookings/?upcoming=1").json()["results"]
         self.assertEqual([x["status"] for x in mine], ["booked"])
 
+    def test_member_rows_say_whether_they_are_an_event_or_a_class(self):
+        template = ClassTemplate.objects.create(tenant=self.br.tenant, name="Boxing", weekday=2, start_time="18:00")
+        event, made = self.session(), self.session(hours=72)
+        ClassSession.objects.filter(pk=made.pk).update(template=template)
+        self.book(self.u1, event)
+        self.book(self.u1, made)
+        member = client_for(self.u1)
+        want = {event.id: (None, "event"), made.id: (template.id, "class")}
+        rows = member.get("/api/me/classes/").json()["results"]
+        self.assertEqual({x["id"]: (x["template"], x["kind"]) for x in rows}, want)
+        mine = [x["session"] for x in member.get("/api/me/bookings/?upcoming=1").json()["results"]]
+        self.assertEqual({x["id"]: (x["template"], x["kind"]) for x in mine}, want)
+
     def test_one_booking_per_member_per_session(self):
         s = self.session()
         self.book(self.u1, s)
