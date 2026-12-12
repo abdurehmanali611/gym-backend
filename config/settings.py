@@ -54,6 +54,7 @@ INSTALLED_APPS = [
     "apps.notifications",
     "apps.classes",
     "apps.workouts",
+    "apps.chat",
     "apps.cashbook",
     "apps.apex",
 ]

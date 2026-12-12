@@ -15,6 +15,7 @@ urlpatterns = [
     path("api/", include("apps.notifications.urls")),
     path("api/", include("apps.classes.urls")),
     path("api/", include("apps.workouts.urls")),
+    path("api/", include("apps.chat.urls")),
     path("api/", include("apps.cashbook.urls")),
     path("api/", include("apps.apex.urls")),
     path("api/", include("apps.core.urls")),
