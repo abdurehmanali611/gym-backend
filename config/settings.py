@@ -110,7 +110,9 @@ else:
             "HOST": os.environ.get("DB_HOST", "127.0.0.1"),
             "PORT": os.environ.get("DB_PORT", "3306"),
             "OPTIONS": _db_options,
-            "CONN_MAX_AGE": 60,
+            # 0 closes the connection after each request. Serverless instances that
+            # keep connections open use up the hosted MySQL connection limit.
+            "CONN_MAX_AGE": int(os.environ.get("DB_CONN_MAX_AGE", "0")),
         }
     }
 
