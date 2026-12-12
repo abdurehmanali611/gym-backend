@@ -69,6 +69,19 @@ class Chat(TestCase):
         self.assertEqual(self.trainer.get(self.mine()).json()[0]["body"], "Class moved")
         self.assertFalse(Notification.objects.filter(user=self.u2, kind="chat_message").exists())
 
+    def test_broadcast_to_chosen_members_only(self):
+        self.assign(self.m2, self.t1)
+        url = "/api/trainer/chats/broadcast/"
+        response = self.trainer.post(url, {"body": "Just you", "members": [self.m2.id]}, format="json")
+        self.assertEqual((response.status_code, response.json()["sent"]), (201, 1))
+        self.assertEqual(self.trainer.get(self.mine()).json(), [])
+        self.assign(self.m2, self.t2)
+        refused = self.trainer.post(url, {"body": "No", "members": [self.m1.id, self.m2.id]}, format="json")
+        self.assertEqual(refused.status_code, 403)
+        self.assertEqual(self.trainer.get(self.mine()).json(), [])
+        nobody = self.trainer.post(url, {"body": "No", "members": []}, format="json")
+        self.assertEqual(nobody.status_code, 400)
+
     def test_empty_and_oversized_messages_are_refused(self):
         self.assertEqual(self.send(self.trainer, self.mine(), "   ").status_code, 400)
         self.assertEqual(self.send(self.trainer, self.mine(), "x" * 2001).status_code, 400)

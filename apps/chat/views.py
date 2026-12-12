@@ -25,6 +25,12 @@ class MessageSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "from_member", "created_at"]
 
 
+class AudienceSerializer(serializers.Serializer):
+    """Who a broadcast goes to; leaving it out means every assigned member."""
+
+    members = serializers.ListField(child=serializers.IntegerField(), allow_empty=False, required=False)
+
+
 def _text(request) -> str:
     serializer = MessageSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
@@ -104,11 +110,21 @@ class TrainerReadView(_TrainerView):
 
 
 class TrainerBroadcastView(_TrainerView):
-    """`POST /trainer/chats/broadcast/` - the same message into each assigned member's own chat."""
+    """`POST /trainer/chats/broadcast/` - the same message into the own chat of each assigned member,
+    or of those listed in `members`."""
 
     def post(self, request):
         body = _text(request)
-        members = list(self.mine().select_related("user", "tenant"))
+        audience = AudienceSerializer(data=request.data)
+        audience.is_valid(raise_exception=True)
+        chosen = audience.validated_data.get("members")
+        mine = self.mine().select_related("user", "tenant")
+        if chosen is not None:
+            mine = mine.filter(pk__in=chosen)
+        members = list(mine)
+        # One stranger in the list stops the whole send, so nothing goes out half as intended.
+        if chosen is not None and len(members) != len(set(chosen)):
+            raise PermissionDenied("Some of these members are not assigned to you.")
         ChatMessage.objects.bulk_create([
             ChatMessage(tenant=m.tenant, member=m, trainer=request.user, from_member=False, body=body)
             for m in members])

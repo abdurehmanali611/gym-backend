@@ -27,6 +27,7 @@ def user_payload(user) -> dict:
         "username": user.username,
         "name": user.display_name,
         "phone": user.phone,
+        "photo_url": user.photo_url,
         "role": user.role,
         "custom_role": user.custom_role.name if user.custom_role_id else None,
         # Changing a password is each person's own choice: no app is told to force it.
