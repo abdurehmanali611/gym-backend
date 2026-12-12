@@ -7,6 +7,7 @@ from apps.classes.models import ClassSession, ClassTemplate
 from apps.core import roles as R
 from apps.core.tests.helpers import Branch, client_for, make_member, make_user
 from apps.notifications.models import Notification
+from apps.remarks.models import SessionOutcome
 from apps.workouts.models import ProgressEntry
 
 
@@ -52,7 +53,10 @@ class Outcomes(Base):
         self.assertEqual(r.status_code, 200, r.content)
         self.assertEqual(r.json()["outcome"]["reason"], "Trainer was late")
         self.assertTrue(Notification.objects.filter(user=self.t1, kind="outcome_marked").exists())
-        r = self.rec.put(url, {"done": True, "reason": "ignored"}, format="json")
+        r = self.rec.put(url, {"done": True}, format="json")
+        self.assertEqual((r.status_code, r.json()["code"]), (409, "already_marked"), r.content)
+        self.assertFalse(SessionOutcome.objects.get(session=event).done)
+        r = self.rec.put(f"/api/remarks/outcomes/{klass.id}/", {"done": True, "reason": "ignored"}, format="json")
         self.assertEqual((r.json()["outcome"]["done"], r.json()["outcome"]["reason"]), (True, ""))
 
     def test_who_may_and_what_may_be_marked(self):
@@ -82,12 +86,16 @@ class Reviews(Base):
         self.assertEqual(self.rec.post(url, {"decision": "sent_back"}, format="json").status_code, 400)
         r = self.rec.post(url, {"decision": "sent_back", "comment": "Add a warm-up"}, format="json")
         self.assertEqual((r.status_code, r.json()["status"]), (200, "sent_back"), r.content)
+        again = self.rec.post(url, {"decision": "accepted"}, format="json")
+        self.assertEqual((again.status_code, again.json()["code"]), (409, "already_reviewed"), again.content)
         mine = f"/api/workout-plans/{plan['id']}/"
         self.assertEqual(self.tc1.get(mine).json()["review_comment"], "Add a warm-up")
         # switching it off is not a revision
         self.assertEqual(self.tc1.patch(mine, {"is_active": False}, format="json").json()["review_status"], "sent_back")
         self.assertEqual(self.tc1.patch(mine, {"notes": "Warm up"}, format="json").json()["review_status"], "pending")
         self.assertEqual(self.rec.post(url, {"decision": "accepted"}, format="json").json()["status"], "accepted")
+        r = self.rec.post(url, {"decision": "sent_back", "comment": "No"}, format="json")
+        self.assertEqual(r.status_code, 409, r.content)
         got = self.rec.get("/api/remarks/reviews/?kind=plan").json()
         self.assertEqual(got["summary"], {"pending": 0, "accepted": 1, "sent_back": 0})
 

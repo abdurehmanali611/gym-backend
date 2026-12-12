@@ -147,10 +147,13 @@ class MarkOutcome(_Staff):
         ser = OutcomeInput(data=request.data)
         ser.is_valid(raise_exception=True)
         done, reason = ser.validated_data["done"], ser.validated_data["reason"]
-        SessionOutcome.objects.update_or_create(
+        # An outcome is final. One row per session, so two people marking at once cannot both win.
+        _outcome, created = SessionOutcome.objects.get_or_create(
             session=session, defaults={"done": done, "reason": reason, "tenant": self.tenant,
-                                       "marked_by": request.user, "marked_at": timezone.now(),
-                                       "acknowledged_at": None})
+                                       "marked_by": request.user, "marked_at": timezone.now()})
+        if not created:
+            return Response({"detail": "This was already marked.", "code": "already_marked"},
+                            status=status.HTTP_409_CONFLICT)
         record(request.user, "session_outcome.marked", tenant=self.tenant, entity="class_session",
                entity_id=session.id, done=done)
         label = _kind(session)
@@ -239,10 +242,14 @@ class Decide(_Staff):
         ser = DecisionInput(data=request.data)
         ser.is_valid(raise_exception=True)
         decision, comment = ser.validated_data["decision"], ser.validated_data["comment"]
-        obj.review_status, obj.review_comment = decision, comment
-        obj.reviewed_by, obj.reviewed_at = request.user, timezone.now()
-        # `updated_at` stays the time the trainer last changed the entry.
-        obj.save(update_fields=["review_status", "review_comment", "reviewed_by", "reviewed_at"])
+        # A decision is final; only the trainer's next edit opens the entry again. The condition is part of
+        # the update so that two people deciding at once cannot both win. `update` leaves `updated_at` alone.
+        decided = type(obj).objects.filter(pk=obj.pk, review_status="pending").update(
+            review_status=decision, review_comment=comment, reviewed_by=request.user, reviewed_at=timezone.now())
+        if not decided:
+            return Response({"detail": "This was already reviewed. It opens again when the trainer changes it.",
+                             "code": "already_reviewed"}, status=status.HTTP_409_CONFLICT)
+        obj.refresh_from_db(fields=["review_status", "review_comment", "reviewed_by", "reviewed_at"])
         who = getattr(obj, author)
         ReviewLog.objects.create(tenant=self.tenant, kind=kind, trainer=who, decision=decision, comment=comment,
                                  reviewed_by=request.user, **{kind: obj})
