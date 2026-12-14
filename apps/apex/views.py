@@ -466,7 +466,7 @@ class SummaryView(APIView):
         by_status = {s: 0 for s, _ in Tenant.Status.choices}
         for r in Tenant.objects.values("status").annotate(n=Count("id")):
             by_status[r["status"]] = r["n"]
-        overdue = ApexInvoice.objects.filter(status="overdue")
+        overdue = ApexInvoice.objects.filter(status="overdue", tenant__is_illustration=False)
         yearly = ApexPaymentLine.objects.filter(payment__status="approved", payment__decided_at__year=year,
                                                 invoice__kind="yearly")
         setup = ApexPaymentLine.objects.filter(payment__status="approved", payment__decided_at__year=year,

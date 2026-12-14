@@ -226,7 +226,8 @@ def generate_apex_notifications(today: date | None = None) -> int:
     today = today or timezone.localdate()
     made = 0
     soon = today + timedelta(days=APEX_DUE_WARNING_DAYS)
-    for inv in ApexInvoice.objects.filter(status__in=["due", "overdue"]).select_related("tenant"):
+    for inv in ApexInvoice.objects.filter(status__in=["due", "overdue"],
+                                          tenant__is_illustration=False).select_related("tenant"):
         t = inv.tenant
         if t.status == "pending":
             continue

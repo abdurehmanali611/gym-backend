@@ -167,3 +167,13 @@ class ApexPayments(TestCase):
     def test_apex_sees_all_and_filters_by_status(self):
         r = client_for(self.apex).get("/api/apex/invoices/?status=due").json()
         self.assertEqual(r["count"], 5)
+
+    def test_illustration_branches_show_nothing_owed(self):
+        self.a.tenant.is_illustration = True
+        self.a.tenant.save()
+        self.a.tenant.apex_invoices.update(status="overdue")
+        self.assertEqual(client_for(self.a.manager).get("/api/apex/invoices/").json()["count"], 0)
+        rows = client_for(self.owner).get("/api/reports/group/").json()["branches"]
+        alpha = next(r for r in rows if r["apex"]["unpaid_invoices"] == 0)
+        self.assertEqual((alpha["apex"]["unpaid_amount"], alpha["apex"]["overdue"]), ("0.00", 0))
+        self.assertEqual(client_for(self.apex).get(f"/api/apex/invoices/?status=overdue").json()["count"], 2)

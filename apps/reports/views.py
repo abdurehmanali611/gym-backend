@@ -116,7 +116,10 @@ class GroupView(APIView):
         rows, total = [], Decimal("0")
         for t in branches:
             s = branch_summary(t, start, end)
+            # Illustration branches never pay, so nothing is shown as owed.
             unpaid = t.apex_invoices.exclude(status="paid")
+            if t.is_illustration:
+                unpaid = unpaid.none()
             s["apex"] = {"unpaid_invoices": unpaid.count(),
                          "unpaid_amount": _money(unpaid.aggregate(t=Sum("amount"))["t"]),
                          "overdue": unpaid.filter(status="overdue").count()}

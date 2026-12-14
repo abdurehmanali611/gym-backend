@@ -38,6 +38,9 @@ class InvoiceViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.
 
     def get_queryset(self):
         qs = _scope(super().get_queryset(), self.request.user, "tenant_id", "tenant__owner_group_id", self.request)
+        if self.request.user.role != R.APEX_ADMIN:
+            # Illustration branches never pay: their owner and manager are not shown open invoices.
+            qs = qs.exclude(tenant__is_illustration=True, status__in=["due", "overdue"])
         p = self.request.query_params
         if p.get("status"):
             qs = qs.filter(status=p["status"])
