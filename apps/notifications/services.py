@@ -175,7 +175,7 @@ def announce(announcement: Announcement) -> int:
 # --- daily generators (also run by `manage.py generate_notifications`) ---------------
 
 EXPIRY_WARNING_DAYS = 7
-APEX_DUE_WARNING_DAYS = 7
+APEX_DUE_WARNING_DAYS = 30
 
 
 def generate_member_notifications(today: date | None = None) -> int:
@@ -220,6 +220,7 @@ def generate_member_notifications(today: date | None = None) -> int:
 def generate_apex_notifications(today: date | None = None) -> int:
     """Apex invoice due soon / overdue, and locked branches, to the owner and manager."""
     from apps.billing.models import ApexInvoice
+    from apps.billing.services import APEX_GRACE_DAYS
     from apps.tenants.models import Tenant
 
     today = today or timezone.localdate()
@@ -230,11 +231,12 @@ def generate_apex_notifications(today: date | None = None) -> int:
         if t.status == "pending":
             continue
         if inv.due_date < today:
-            kind, title = "apex_invoice_overdue", "Subscription invoice overdue"
-            body = f"{t.name}: {inv.amount} ETB was due on {inv.due_date}."
+            kind, title = "apex_invoice_overdue", "Fee to Apex Solution is overdue"
+            body = (f"{t.name}: the {inv.kind} fee of {inv.amount} ETB was due on {inv.due_date}. Pay within "
+                    f"{APEX_GRACE_DAYS} days of that date to keep the branch open.")
         elif inv.due_date <= soon:
-            kind, title = "apex_invoice_due", "Subscription invoice due soon"
-            body = f"{t.name}: {inv.amount} ETB is due on {inv.due_date}."
+            kind, title = "apex_invoice_due", "Fee to Apex Solution is due soon"
+            body = f"{t.name}: the {inv.kind} fee of {inv.amount} ETB is due on {inv.due_date}."
         else:
             continue
         made += notify_many(tenant_leaders(t), kind, title, body, tenant=t,
@@ -242,7 +244,7 @@ def generate_apex_notifications(today: date | None = None) -> int:
                             dedupe_key=f"{kind}:{inv.id}:{today.isoformat()}")
     for t in Tenant.objects.filter(status="locked"):
         made += notify_many(tenant_leaders(t), "apex_locked", f"{t.name} is locked",
-                            "Pay the yearly subscription to unlock this branch.", tenant=t,
+                            t.status_reason or "Contact Apex Solution to unlock this branch.", tenant=t,
                             data={"tenant_id": t.id}, dedupe_key=f"apex_locked:{t.id}:{today.isoformat()}")
     return made
 

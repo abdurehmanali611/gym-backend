@@ -104,7 +104,11 @@ class ApexPayments(TestCase):
 
     def test_overdue_invoices_lock_the_branch_and_payment_unlocks_it(self):
         locked = services.refresh_overdue_and_locks(today=date(2026, 3, 1))
-        self.assertEqual({t.tin for t in locked}, {"1000000001", "1000000002", "1000000003"})
+        # Beta owes only a yearly fee, which is not due before its year ends.
+        self.assertEqual({t.tin for t in locked}, {"1000000001", "1000000003"})
+        self.assertEqual(services.refresh_overdue_and_locks(today=date(2027, 1, 24)), [])
+        self.assertEqual({t.tin for t in services.refresh_overdue_and_locks(today=date(2027, 1, 25))},
+                         {"1000000002"})
         self.a.tenant.refresh_from_db()
         self.assertEqual(self.a.tenant.status, Tenant.Status.LOCKED)
         # A locked branch is blocked from operations but can still see and pay its invoices.

@@ -14,11 +14,12 @@ from apps.tenants.models import Tenant
 
 from .models import ApexInvoice, ApexPayment, ApexPaymentLine
 
-APEX_GRACE_DAYS = 15  # days after the due date before an unpaid setup fee locks a branch
-RENEWAL_WINDOW_DAYS = 10  # the manager is asked for the yearly fee this long before its deadline
+APEX_GRACE_DAYS = 15  # days after the deadline before an unpaid fee locks a branch
+RENEWAL_WINDOW_DAYS = 30  # the manager is warned about a fee this long before its deadline
 TRIAL_WINDOW_DAYS = 7  # and this long before a free trial ends
 RENEW_AHEAD_DAYS = 30  # next yearly invoice is created this long before the period ends
-OVERDUE_REASON = "The yearly fee is overdue"
+OVERDUE_REASON = f"The yearly fee was not paid by the end of its year or in the {APEX_GRACE_DAYS} days after"
+SETUP_REASON = f"The setup fee was not paid by its due date or in the {APEX_GRACE_DAYS} days after"
 TRIAL_REASON = "The free trial has ended and the setup fee is unpaid"
 
 
@@ -27,7 +28,8 @@ def _is_unpaid(inv):
 
 
 def ensure_initial_invoices(tenant: Tenant, start: date | None = None):
-    """Setup fee and the first yearly fee, due on activation. Safe to call twice."""
+    """Setup fee, due on activation, and the first yearly fee, due at the end of its year. Safe to call
+    twice."""
     start = start or timezone.localdate()
     created = []
     if tenant.setup_fee > 0 and not tenant.apex_invoices.filter(kind="setup").exists():
@@ -37,13 +39,12 @@ def ensure_initial_invoices(tenant: Tenant, start: date | None = None):
         end = add_months(start, 12) - timedelta(days=1)
         created.append(ApexInvoice.objects.create(
             tenant=tenant, kind="yearly", amount=tenant.yearly_fee, period_start=start, period_end=end,
-            due_date=start))
+            due_date=end))
     return created
 
 
 def renew_tenant(tenant: Tenant, today: date | None = None):
-    """Next year's invoice once the latest period is ending, or None. A branch billed at the end of each
-    year (gym sign-up) stays billed at the end; one billed in advance stays billed in advance."""
+    """Next year's invoice once the latest period is ending, or None. It falls due at the end of that year."""
     today = today or timezone.localdate()
     latest = tenant.apex_invoices.filter(kind="yearly").order_by("-period_end").first()
     if latest is None or latest.period_end is None or tenant.yearly_fee <= 0:
@@ -54,10 +55,9 @@ def renew_tenant(tenant: Tenant, today: date | None = None):
     if tenant.apex_invoices.filter(kind="yearly", period_start=start).exists():
         return None
     end = add_months(start, 12) - timedelta(days=1)
-    in_arrears = latest.due_date >= latest.period_end
     return ApexInvoice.objects.create(
         tenant=tenant, kind="yearly", amount=tenant.yearly_fee, period_start=start,
-        period_end=end, due_date=end if in_arrears else start)
+        period_end=end, due_date=end)
 
 
 def create_renewals(today: date | None = None):
@@ -76,13 +76,10 @@ def is_billing_exempt(tenant: Tenant, today: date | None = None) -> bool:
 
 
 def _own_deadline(inv) -> date:
-    """The deadline without any free trial. A branch's very first yearly fee that was due the day it opened
-    still gets the full renewal window."""
-    due = inv.due_date
-    if (inv.kind == "yearly" and inv.period_start and due <= inv.period_start
-            and not inv.tenant.apex_invoices.filter(kind="yearly", period_start__lt=inv.period_start).exists()):
-        due = inv.period_start + timedelta(days=RENEWAL_WINDOW_DAYS)
-    return due
+    """The deadline without any free trial. A yearly fee is never due before the year it pays for ends."""
+    if inv.kind == "yearly" and inv.period_end:
+        return max(inv.due_date, inv.period_end)
+    return inv.due_date
 
 
 def trial_bound(inv) -> bool:
@@ -97,23 +94,10 @@ def deadline(inv) -> date:
 
 
 def _expired(inv, today) -> bool:
-    """Past the point where the branch may keep working without having paid it. Only a setup fee that is not
-    tied to a free trial has grace days."""
-    extra = APEX_GRACE_DAYS if inv.kind == "setup" and not trial_bound(inv) else 0
+    """Past the point where the branch may keep working without having paid it. A fee due at the end of a
+    free trial has no grace days."""
+    extra = 0 if trial_bound(inv) else APEX_GRACE_DAYS
     return deadline(inv) + timedelta(days=extra) < today
-
-
-def apply_trial(tenant: Tenant):
-    """A free trial ends with the setup fee. The first yearly fee then falls due at the end of that year,
-    as it does for a gym that signed up itself."""
-    trial_end = tenant.free_trial_ends_at
-    if trial_end is None or not tenant.apex_invoices.filter(kind="setup").exists():
-        return
-    first = tenant.apex_invoices.filter(kind="yearly").order_by("period_start", "id").first()
-    if (first and first.status in (ApexInvoice.Status.DUE, ApexInvoice.Status.OVERDUE) and first.period_start
-            and first.period_end and first.due_date <= first.period_start <= trial_end):
-        first.due_date, first.status = first.period_end, ApexInvoice.Status.DUE
-        first.save(update_fields=["due_date", "status", "updated_at"])
 
 
 def start_trial(tenant: Tenant, today: date | None = None):
@@ -121,7 +105,6 @@ def start_trial(tenant: Tenant, today: date | None = None):
     today = today or timezone.localdate()
     if tenant.status == Tenant.Status.ACTIVE and tenant.free_trial_ends_at and tenant.free_trial_ends_at >= today:
         ensure_initial_invoices(tenant)
-        apply_trial(tenant)
 
 
 def _past_grace(inv, today):
@@ -130,12 +113,14 @@ def _past_grace(inv, today):
 
 
 def _lock_if_expired(tenant: Tenant, today: date) -> bool:
-    apply_trial(tenant)
     late = [i for i in tenant.apex_invoices.exclude(status="paid") if _past_grace(i, today)]
     if not late:
         return False
     tenant.status = Tenant.Status.LOCKED
-    tenant.status_reason = TRIAL_REASON if any(i.kind == "setup" and trial_bound(i) for i in late) else OVERDUE_REASON
+    if any(i.kind == "setup" and trial_bound(i) for i in late):
+        tenant.status_reason = TRIAL_REASON
+    else:
+        tenant.status_reason = SETUP_REASON if any(i.kind == "setup" for i in late) else OVERDUE_REASON
     tenant.save(update_fields=["status", "status_reason", "updated_at"])
     tenant.apex_invoices.filter(status="due", due_date__lt=today).update(status="overdue")
     return True
@@ -193,8 +178,9 @@ def sync_amounts(tenant: Tenant):
 
 
 def _wanted(tenant: Tenant, today: date):
-    """The invoices the manager is asked about now: yearly fees in their last ten days, whatever a free
-    trial ends with in its last seven, and, once locked, everything that keeps the branch shut."""
+    """The invoices the manager is asked about now: fees in the last thirty days before their deadline (and
+    in the grace days after it), whatever a free trial ends with in its last seven, and, once locked,
+    everything that keeps the branch shut."""
     locked = tenant.status == Tenant.Status.LOCKED
     out = []
     for inv in tenant.apex_invoices.exclude(status="paid").order_by("due_date", "id"):
@@ -202,7 +188,7 @@ def _wanted(tenant: Tenant, today: date):
         if trial_bound(inv):
             near = days <= TRIAL_WINDOW_DAYS
         else:
-            near = inv.kind == "yearly" and days <= RENEWAL_WINDOW_DAYS
+            near = days <= RENEWAL_WINDOW_DAYS
         if near or (locked and _expired(inv, today)):
             out.append(inv)
     return out
@@ -212,12 +198,12 @@ def renewal_state(tenant: Tenant, today: date | None = None) -> dict:
     today = today or timezone.localdate()
     locked = tenant.status == Tenant.Status.LOCKED
     base = {"tenant_name": tenant.name, "locked": locked, "show": False, "days_left": None, "due_date": None,
-            "amount": "0.00", "items": [], "pending": None, "rejected_note": None, "trial": False}
+            "amount": "0.00", "items": [], "pending": None, "rejected_note": None, "trial": False,
+            "lock_date": None}
     if tenant.is_illustration or tenant.billing_hold:
         return base
     if tenant.status == Tenant.Status.ACTIVE:
         renew_tenant(tenant, today)
-    apply_trial(tenant)
     sync_amounts(tenant)
     invoices = _wanted(tenant, today)
     if not invoices:
@@ -225,6 +211,8 @@ def renewal_state(tenant: Tenant, today: date | None = None) -> dict:
     payable = [i for i in invoices if i.status != ApexInvoice.Status.SUBMITTED]
     shown = payable or invoices
     due = min(deadline(i) for i in shown)
+    # The first day the branch is locked if nothing is paid.
+    lock_date = min(deadline(i) + timedelta(days=1 if trial_bound(i) else APEX_GRACE_DAYS + 1) for i in shown)
     lines = ApexPaymentLine.objects.filter(invoice__in=invoices).select_related("payment").order_by("-payment__id")
     waiting = next((x.payment for x in lines if x.payment.status == ApexPayment.Status.SUBMITTED), None)
     rejected = None
@@ -240,7 +228,7 @@ def renewal_state(tenant: Tenant, today: date | None = None) -> dict:
         pending=({"method": waiting.method, "reference": waiting.reference,
                   "amount": f"{waiting.total_amount:.2f}", "submitted_at": waiting.created_at}
                  if waiting and not payable else None),
-        rejected_note=rejected)
+        rejected_note=rejected, lock_date=lock_date.isoformat())
     return base
 
 

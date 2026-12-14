@@ -12,7 +12,7 @@ class TenantOnHold(APIException):
 
 class TenantLocked(APIException):
     status_code = 403
-    default_detail = "This branch is locked until the yearly subscription is paid."
+    default_detail = "This branch is locked because a fee to Apex Solution is unpaid."
     default_code = "tenant_locked"
 
 

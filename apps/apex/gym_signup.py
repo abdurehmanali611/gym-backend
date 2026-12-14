@@ -245,11 +245,6 @@ class GymSignupViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewset
         manager.save()
 
         ensure_initial_invoices(tenant)
-        # The applicant pays the setup fee now; the first yearly fee falls due at the end of that year.
-        yearly = tenant.apex_invoices.filter(kind=ApexInvoice.Kind.YEARLY).first()
-        if yearly and yearly.period_end:
-            yearly.due_date = yearly.period_end
-            yearly.save(update_fields=["due_date", "updated_at"])
         setup = tenant.apex_invoices.filter(kind=ApexInvoice.Kind.SETUP).first()
         signup.status = GymSignup.Status.APPROVED
         signup.decided_by, signup.decided_at = request.user, timezone.now()

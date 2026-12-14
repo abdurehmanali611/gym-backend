@@ -39,13 +39,13 @@ class YearlyRenewal(TestCase):
         manager = type(self.br.manager).objects.get(pk=self.br.manager.pk)  # as a real request loads it
         return client_for(manager).get("/api/apex/renewal/").json()
 
-    def test_manager_is_asked_only_inside_the_last_ten_days(self):
-        inv = self.invoice(11)
+    def test_manager_is_asked_only_inside_the_last_thirty_days(self):
+        inv = self.invoice(31)
         self.assertFalse(self.state()["show"])
-        inv.due_date = inv.period_end = self.today + timedelta(days=10)
+        inv.due_date = inv.period_end = self.today + timedelta(days=30)
         inv.save()
         s = self.state()
-        self.assertEqual((s["show"], s["days_left"], s["amount"], s["locked"]), (True, 10, "12000.00", False))
+        self.assertEqual((s["show"], s["days_left"], s["amount"], s["locked"]), (True, 30, "12000.00", False))
         self.assertEqual(client_for(self.br.receptionist).get("/api/apex/renewal/").status_code, 403)
 
     def test_amount_follows_the_fee_apex_set_for_the_branch(self):
@@ -81,10 +81,10 @@ class YearlyRenewal(TestCase):
         self.assertEqual(self.br.tenant.status, Tenant.Status.ACTIVE)  # waiting for apex, not locked
 
     def test_after_the_deadline_staff_are_blocked_and_the_manager_is_sent_to_pay(self):
-        self.invoice(0)
-        self.assertEqual(self.login(self.br.receptionist).status_code, 200)  # the last day still works
+        self.invoice(-15)
+        self.assertEqual(self.login(self.br.receptionist).status_code, 200)  # the last grace day still works
         inv = ApexInvoice.objects.order_by("period_start").first()
-        inv.due_date = inv.period_end = self.today - timedelta(days=1)
+        inv.due_date = inv.period_end = self.today - timedelta(days=16)
         inv.save()
         staff = self.login(self.br.receptionist)
         self.assertEqual((staff.status_code, staff.json()["code"]), (403, "access_blocked"))
@@ -116,11 +116,25 @@ class YearlyRenewal(TestCase):
         self.br.tenant.save()
         self.assertEqual(self.login(self.br.manager).json()["code"], "access_blocked")
 
-    def test_a_branch_billed_on_opening_day_gets_ten_days(self):
-        services.ensure_initial_invoices(self.br.tenant, start=self.today - timedelta(days=1))
-        s = self.state()
-        self.assertEqual((s["show"], s["days_left"]), (True, 9))
+    def test_a_new_branch_is_not_asked_for_the_yearly_fee_until_the_year_ends(self):
+        services.ensure_initial_invoices(self.br.tenant, start=self.today - timedelta(days=90))
+        inv = self.br.tenant.apex_invoices.get(kind="yearly")
+        self.assertEqual(inv.due_date, inv.period_end)
+        self.assertFalse(self.state()["show"])
         self.assertEqual(self.login(self.br.receptionist).status_code, 200)
+
+    def test_a_yearly_fee_stored_as_due_on_opening_day_still_waits_for_the_year_end(self):
+        start = self.today - timedelta(days=90)
+        ApexInvoice.objects.create(tenant=self.br.tenant, kind="yearly", amount=Decimal("12000"), due_date=start,
+                                   period_start=start, period_end=start + timedelta(days=364))
+        self.assertFalse(self.state()["show"])
+        self.assertEqual(self.login(self.br.receptionist).status_code, 200)
+
+    def test_the_grace_days_tell_the_manager_when_the_branch_locks(self):
+        self.invoice(-3)
+        s = self.state()
+        self.assertEqual((s["show"], s["locked"], s["days_left"]), (True, False, -3))
+        self.assertEqual(s["lock_date"], (self.today + timedelta(days=13)).isoformat())
 
     def test_unlocking_gives_a_fresh_window(self):
         self.invoice(-20)
@@ -128,7 +142,7 @@ class YearlyRenewal(TestCase):
         r = client_for(self.apex).post(f"/api/apex/tenants/{self.br.tenant.id}/unlock/")
         self.assertEqual(r.status_code, 200, r.content)
         self.assertEqual(self.login(self.br.receptionist).status_code, 200)
-        self.assertEqual(self.state()["days_left"], 10)
+        self.assertEqual(self.state()["days_left"], 30)
 
     def test_renewals_keep_the_branch_billed_at_the_end_of_the_year(self):
         first = self.invoice(20)

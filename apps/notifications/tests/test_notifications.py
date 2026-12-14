@@ -274,7 +274,7 @@ class DailyGenerator(TestCase):
         self.assertEqual(services.generate_member_notifications(), 0)
 
     def test_apex_due_overdue_and_locked_go_to_owner_and_manager(self):
-        self.br.tenant.yearly_fee = Decimal("12000")
+        self.br.tenant.setup_fee = Decimal("12000")
         self.br.tenant.save()
         today = timezone.localdate()
         billing.ensure_initial_invoices(self.br.tenant, start=today + timedelta(days=3))
